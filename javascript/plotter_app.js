@@ -10,11 +10,13 @@
 
   const state = {
     text: '', source: 'table', table: null, touchstone: null,
+    sources: [],  // {name, text} : fichiers importés et collages gardés, comparés avec le collage en cours
     x: 0,
     series: [],   // {col, name0, label, color, colorAuto, k, on}
     axes: { title: '', x: { title: '', min: null, max: null, step: null, unitIn: 1, unitOut: 1 }, y: { title: '', min: null, max: null, step: null, scale: 1 } },
     ann: [],      // {id, kind:'v'|'h'|'m', x, y, series, label, color}
-    palette: 'pastel', latexMaxPoints: 2000
+    palette: 'pastel', latexMaxPoints: 2000,
+    theme: 'dark'    // 'light' | 'dark' : affichage + PNG / SVG
   };
   let annSeq = 0, lastPD = null, chart = null;
   const UNIT_LABEL = { HZ: 'Hz', KHZ: 'kHz', MHZ: 'MHz', GHZ: 'GHz', THZ: 'THz' };
@@ -78,8 +80,14 @@
   /* ---------- données ---------- */
   function setChip(msg, err) { const c = $('infoChip'); c.textContent = msg; c.classList.toggle('err', !!err); }
 
+  function tableOpts() {
+    const sepSel = $('sepSelect').value;
+    return { sep: sepSel === 'custom' ? ($('customSep').value || 'auto') : sepSel, header: $('headerMode').value };
+  }
+
   function parseNow() {
     const text = $('inputText').value; state.text = text;
+    if (state.sources.length) { mergeNow(); return; }
     if (!text.trim()) { state.touchstone = null; $('tsBanner').hidden = true; clearTable(); return; }
     const ts = P.detectTouchstone(text);
     state.touchstone = ts;
@@ -87,9 +95,7 @@
     if (ts) { const u = (ts.options && ts.options.freqUnit) || 'HZ'; $('tsInfo').textContent = `${ts.nPorts} port${ts.nPorts > 1 ? 's' : ''}, ${ts.format}, ${UNIT_LABEL[u] || u}, ${ts.rows.length} points`; }
     else state.source = 'table';
     if (ts && state.source === 'touchstone') { const r = P.touchstoneToTable(ts); applyTable(r.table, r.suggest); return; }
-    const sepSel = $('sepSelect').value;
-    const sep = sepSel === 'custom' ? ($('customSep').value || 'auto') : sepSel;
-    const t = P.parseTable(text, { sep, header: $('headerMode').value });
+    const t = P.parseTable(text, tableOpts());
     if (!t.ok) { setChip(t.message, true); clearTable(false); return; }
     applyTable(t, null);
   }
@@ -102,6 +108,77 @@
     applyTable(r.table, r.suggest);
     setStatus('Paramètres S affichés');
   }
+
+  /* ---------- comparaison : sources gardées (fichiers, collages) + collage en cours, fusionnées sur un X commun ---------- */
+  let pasteSeq = 0;
+  const collapsed = new Set();   // sources dont le bloc de séries est replié
+  const pasteName = () => `Collage ${pasteSeq + 1}`;   // nom du collage en cours (gardé tel quel par « Garder ce collage »)
+  function uniqueName(n) { let u = n, i = 2; while (state.sources.some(s => s.name === u)) u = `${n} (${i++})`; return u; }
+
+  function sourceTable(name, text) {
+    const ts = P.detectTouchstone(text);
+    if (ts) return Object.assign({ name }, P.touchstoneToTable(ts));
+    const t = P.parseTable(text, tableOpts());
+    return t.ok ? { name, table: t, suggest: null } : null;
+  }
+
+  function mergeNow() {
+    const list = [], bad = [];
+    for (const s of state.sources) { const r = sourceTable(s.name, s.text); if (r) list.push(r); else bad.push(s.name); }
+    if (state.text.trim()) { const r = sourceTable(pasteName(), state.text); if (r) list.push(r); else bad.push('collage en cours'); }
+    state.touchstone = null; state.source = 'table'; $('tsBanner').hidden = true;
+    if (!list.length) { setChip('Aucune source lisible', true); clearTable(false); return; }
+    // les noms fusionnés (« source · colonne ») sont uniques : réglages et marqueurs sont retrouvés par nom
+    const old = new Map(state.series.map(s => [s.name0, s]));
+    const annNames = state.ann.map(a => a.series === null ? null : (state.series.find(s => s.col === a.series) || {}).name0);
+    const m = P.mergeTables(list);
+    applyTable(m.table, m.suggest);
+    const pal = C.palettes[state.palette] || C.palettes.pastel, used = new Set();
+    for (const s of state.series) {
+      const o = old.get(s.name0);
+      if (o && o !== s) Object.assign(s, { on: o.on, color: o.color, colorAuto: o.colorAuto, label: o.label, k: o.k });
+      if (o && s.on) used.add(s.color);
+    }
+    for (const s of state.series) if (s.on && s.col !== state.x && !old.has(s.name0)) {
+      s.color = pal.find(c => !used.has(c)) || s.color; s.colorAuto = false; used.add(s.color);
+    }
+    state.ann.forEach((a, i) => { if (annNames[i]) { const s = state.series.find(z => z.name0 === annNames[i]); a.series = s ? s.col : null; } });
+    renderSeriesList(); renderAnnList(); scheduleRender();
+    if (bad.length) setStatus('Illisible : ' + bad.join(', '), 6000);
+  }
+
+  // passage collage seul -> comparaison : le collage devient « Collage N », ses réglages suivent le nouveau nom
+  function enterMerge() {
+    if (state.sources.length || !state.text.trim()) return;
+    const p = pasteName();
+    for (const s of state.series) s.name0 = `${p} · ${s.name0}`;
+  }
+
+  function addSources(items) {
+    state.text = $('inputText').value; enterMerge();
+    for (const it of items) state.sources.push({ name: uniqueName(it.name), text: it.text });
+    parseNow();
+  }
+
+  async function loadFiles(fileList) {
+    const files = [...fileList]; if (!files.length) return;
+    const texts = await Promise.all(files.map(f => f.text()));
+    addSources(files.map((f, i) => ({ name: f.name.replace(/\.[^.]+$/, ''), text: texts[i] })));
+    setStatus(files.length > 1 ? `${files.length} fichiers ajoutés` : 'Fichier ajouté : ' + files[0].name);
+  }
+
+  // « garder chaque collage » coché : un collage devient une source (la zone reste vide pour le suivant)
+  function onPaste(e) {
+    if (!$('autoKeep').checked) return;
+    const text = e.clipboardData && e.clipboardData.getData('text');
+    if (!text || !text.trim()) return;
+    e.preventDefault();
+    const name = pasteName(); pasteSeq++;
+    addSources([{ name, text }]);
+    setStatus(name + ' ajouté — colle la courbe suivante');
+  }
+
+  function removeSource(name) { state.sources = state.sources.filter(z => z.name !== name); parseNow(); }
 
   function clearTable(resetChip = true) {
     state.table = null; state.series = [];
@@ -148,10 +225,38 @@
   function renderSeriesList() {
     const list = $('seriesList'); list.innerHTML = '';
     if (!state.table) { list.append(el('div', { class: 'muted', text: 'Aucune donnée' })); return; }
+    const src = state.table.src;   // comparaison : un bloc repliable par source
+    let box = list, cur;
     for (const s of state.series) {
       if (s.col === state.x) continue;
+      if (src && src[s.col] !== cur) {
+        cur = src[s.col];
+        const name = cur, mine = state.series.filter(z => src[z.col] === name && z.col !== state.x);
+        const first = mine.find(z => z.on);
+        const g = el('details', { class: 'group' }); g.open = !collapsed.has(name);
+        g.style.borderLeftColor = first ? first.color : '';
+        g.addEventListener('toggle', () => { g.open ? collapsed.delete(name) : collapsed.add(name); });
+        const sum = el('summary', null, el('strong', { text: '📄 ' + name }), el('span', { class: 'muted small', text: ` · ${mine.filter(z => z.on).length}/${mine.length} tracée(s)` }));
+        if (state.sources.some(z => z.name === name)) {
+          const del = el('button', { type: 'button', class: 'btn ghost icon del', title: 'Retirer cette source du graphe', text: '✕' });
+          del.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); removeSource(name); });
+          sum.append(del);
+        } else sum.append(el('span', { class: 'muted small', text: ' (zone de texte)' }));
+        box = el('div', { class: 'list' });
+        g.append(sum, box); list.append(g);
+      }
       const cb = el('input', { type: 'checkbox', title: 'Tracer cette colonne' }); cb.checked = s.on;
-      cb.addEventListener('change', () => { s.on = cb.checked; renderAnnList(); scheduleRender(); });
+      cb.addEventListener('change', () => {
+        s.on = cb.checked;
+        if (s.on && src && s.colorAuto) {   // comparaison : couleur pas encore utilisée par une autre courbe tracée
+          const used = new Set(state.series.filter(z => z.on && z !== s).map(z => z.color));
+          const pal = C.palettes[state.palette] || C.palettes.pastel;
+          s.color = pal.find(c => !used.has(c)) || s.color; s.colorAuto = false;
+        }
+        renderSeriesList(); renderAnnList(); scheduleRender();
+      });
+      // comparaison : une colonne non tracée tient sur une ligne (case + nom), les réglages n'apparaissent qu'une fois cochée
+      if (src && !s.on) { box.append(el('label', { class: 'item compact' }, cb, el('span', { text: s.label }))); continue; }
       const color = el('input', { type: 'color', value: s.color, title: 'Couleur' });
       color.addEventListener('input', () => { s.color = color.value; s.colorAuto = false; scheduleRender(); });
       const label = el('input', { type: 'text', value: s.label, title: 'Nom (légende et exports)' });
@@ -159,7 +264,7 @@
       const range = el('input', { type: 'range', min: 0, max: 50, step: 1, value: s.k, title: 'Lissage : moyenne glissante sur ±k points' });
       const kLab = el('span', { class: 'small val', text: s.k ? `±${s.k} pts` : 'brut' });
       range.addEventListener('input', () => { s.k = Number(range.value); kLab.textContent = s.k ? `±${s.k} pts` : 'brut'; scheduleRender(); });
-      list.append(el('div', { class: 'item' }, cb, color, label, el('span', { class: 'break' }), el('span', { class: 'small', text: 'lissage' }), range, kLab));
+      box.append(el('div', { class: 'item' }, cb, color, label, el('span', { class: 'break' }), el('span', { class: 'small', text: 'lissage' }), range, kLab));
     }
   }
 
@@ -238,6 +343,11 @@
     const a = el('a', { href: C.toPNG(chart, 2), download: baseName() + '.png' });
     document.body.appendChild(a); a.click(); a.remove(); setStatus('PNG téléchargé');
   }
+  function exportSVG() {
+    if (!ensurePlot()) return;
+    if (!chart) { setStatus('SVG indisponible sans Chart.js'); return; }
+    download(baseName() + '.svg', C.toSVG(chart, lastPD), 'image/svg+xml;charset=utf-8'); setStatus('SVG téléchargé');
+  }
   function exportLatex() {
     if (!ensurePlot()) return;
     const tex = C.toLaTeX(lastPD, { maxPoints: state.latexMaxPoints });
@@ -277,8 +387,14 @@
   $('customSep').addEventListener('input', parseSoon);
   $('headerMode').addEventListener('change', parseNow);
   $('btnShowS').addEventListener('click', showSParams);
+  $('btnFiles').addEventListener('click', () => $('fileInput').click());
+  $('inputText').addEventListener('paste', onPaste);
+  $('fileInput').addEventListener('change', e => { loadFiles(e.target.files); e.target.value = ''; });
+  $('inputText').addEventListener('dragover', e => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); });
+  $('inputText').addEventListener('drop', e => { if (e.dataTransfer.files.length) { e.preventDefault(); loadFiles(e.dataTransfer.files); } });
   $('btnClear').addEventListener('click', () => {
     $('inputText').value = ''; state.ann = []; state.touchstone = null; state.source = 'table'; $('tsBanner').hidden = true;
+    state.sources = []; pasteSeq = 0; collapsed.clear();
     clearTable(); setStatus('Effacé');
   });
   $('xSelect').addEventListener('change', e => {
@@ -291,6 +407,10 @@
   $('btnAddM').addEventListener('click', () => addAnn('m'));
   $('btnResetZoom').addEventListener('click', resetZoom);
   $('btnPNG').addEventListener('click', exportPNG);
+  $('btnSVG').addEventListener('click', exportSVG);
+  $('themeSelect').addEventListener('change', e => {
+    state.theme = e.target.value; $('chartWrap').classList.toggle('dark', state.theme === 'dark'); scheduleRender();
+  });
   $('btnLatex').addEventListener('click', exportLatex);
   $('btnCSV').addEventListener('click', exportCSV);
   $('btnCopy').addEventListener('click', copyTSV);
@@ -301,5 +421,5 @@
   if (!window.Chart) setStatus('Chart.js non chargé (CDN) — CSV et LaTeX restent disponibles', 6000);
   if ($('inputText').value.trim()) parseNow();   // contenu restauré par le navigateur après rechargement
 
-  window.plotterApp = { state, parseNow, renderNow, showSParams, addAnn, setAxisRange, resetZoom, exportPNG, exportLatex, exportCSV, copyTSV, getPlotData: () => lastPD };
+  window.plotterApp = { state, parseNow, loadFiles, removeSource, renderNow, showSParams, addAnn, setAxisRange, resetZoom, exportPNG, exportLatex, exportCSV, copyTSV, getPlotData: () => lastPD };
 })();

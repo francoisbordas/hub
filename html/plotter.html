@@ -10,7 +10,7 @@
   <header class="topbar">
     <a id="btnHome" class="home-btn" href="../index.html">HUB</a>
     <h1>Plotter</h1>
-    <p class="lead">Colle des données (CSV, TSV, colonnes, .s1p / .s2p) — le tracé se met à jour en direct.</p>
+    <p class="lead">Colle des données (CSV, TSV, colonnes, .s1p / .s2p) — chaque fichier importé ou collage s'ajoute au graphe pour comparer les courbes — le tracé se met à jour en direct.</p>
     <span id="status" class="status" aria-live="polite"></span>
   </header>
 
@@ -41,7 +41,10 @@
               <option value="no">aucun</option>
             </select>
           </label>
-          <button id="btnClear" class="btn ghost" type="button">Effacer</button>
+          <button id="btnFiles" class="btn" type="button" title="Un fichier = tracé simple ; plusieurs = comparaison sur le même graphe (ou glisser-déposer sur la zone de texte)">Importer fichier(s)…</button>
+          <input id="fileInput" type="file" multiple accept=".csv,.txt,.tsv,.dat,.prn,.s1p,.s2p,.s3p,.s4p,.snp" hidden>
+          <label title="Activé : chaque collage s'ajoute au graphe comme une source (comparaison). Désactivé : le collage remplace le contenu de la zone, comme avant."><input id="autoKeep" type="checkbox" checked> garder chaque collage</label>
+          <button id="btnClear" class="btn ghost" type="button" title="Vide la zone de texte et retire toutes les sources">Effacer</button>
         </div>
         <div id="infoChip" class="chip muted">— colle des données pour commencer —</div>
         <div id="tsBanner" class="banner" hidden>
@@ -77,9 +80,14 @@
         <button id="btnCopy" class="btn" type="button" title="Copier les données tracées (TSV)">Copier</button>
         <button id="btnCSV" class="btn" type="button" title="Télécharger les données tracées (CSV)">CSV</button>
         <button id="btnLatex" class="btn" type="button" title="pgfplots standalone : copié et téléchargé">LaTeX</button>
-        <button id="btnPNG" class="btn primary" type="button" title="Image PNG (2×, fond blanc)">PNG</button>
+        <select id="themeSelect" title="Fond du graphe, appliqué à l'affichage et aux exports PNG / SVG">
+          <option value="light">Fond clair</option>
+          <option value="dark" selected>Fond sombre</option>
+        </select>
+        <button id="btnSVG" class="btn" type="button" title="Image vectorielle SVG (fond du thème choisi)">SVG</button>
+        <button id="btnPNG" class="btn primary" type="button" title="Image PNG (2×, fond du thème choisi)">PNG</button>
       </div>
-      <div id="chartWrap" class="chart-wrap">
+      <div id="chartWrap" class="chart-wrap dark">
         <canvas id="chartCanvas" aria-label="Zone graphique" role="img"></canvas>
         <div id="chartEmpty" class="chart-empty">Aucune donnée — colle un tableau ou un fichier .s2p à gauche</div>
       </div>

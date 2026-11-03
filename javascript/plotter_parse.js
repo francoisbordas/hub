@@ -4,7 +4,8 @@
        -> {ok, sep, header, names[], rows:string[][], cols:number[][], nRows, nCols, info, message}
      detectTouchstone(text)  -> résultat de ConverterCore.parseTouchstone, ou null
      touchstoneToTable(ts)   -> {table, suggest:{x, on[], xTitle, yTitle, unitIn, unitOut}}
-     selfTest()              -> true (lève une Error sur la première fixture cassée)
+     mergeTables([{name, table, suggest}]) -> {table, suggest}  (comparaison multi-fichiers)
+     selfTest()           -> true (lève une Error sur la première fixture cassée)
    Dépend de converter_core.js (chargé avant) pour le Touchstone.
 */
 (function () {
@@ -170,7 +171,45 @@
       ok: true, sep: null, header: true, names, rows, cols, nRows: n, nCols: names.length, message: '',
       info: `Touchstone ${N} port${N > 1 ? 's' : ''} · ${ts.format} · ${inLabel} · ${n} points`
     };
-    return { table, suggest: { x: 0, on: [s21 >= 0 ? s21 : 1], xTitle: `Fréquence (${OUT_LABEL[unitOut]})`, yTitle: 'Amplitude (dB)', unitIn, unitOut } };
+    // par défaut : S11 et S21 (S11 seul pour un .s1p)
+    return { table, suggest: { x: 0, on: s21 >= 0 ? [1, s21] : [1], xTitle: `Fréquence (${OUT_LABEL[unitOut]})`, yTitle: 'Amplitude (dB)', unitIn, unitOut } };
+  }
+
+  /* ---------- comparaison : N tables -> une seule ----------
+     X = union triée des abscisses (colonne 0 de chaque fichier, ramenée en Hz si son nom porte une unité
+     « (GHz) » etc.) ; chaque colonne Y vaut NaN hors de son fichier, buildPlotData écarte ces points.
+     list = [{name, table, suggest|null}] -> {table, suggest} */
+  const HZ_MULT = { HZ: 1, KHZ: 1e3, MHZ: 1e6, GHZ: 1e9, THZ: 1e12 };
+  function mergeTables(list) {
+    // une source sans unité (« f », « Col 1 ») prend l'unité de la 1ʳᵉ source qui en a une
+    const unitOf = t => { const u = /(?:^|[^a-z])([kmgt]?hz)(?![a-z])/i.exec(t.names[0] || ''); return u ? HZ_MULT[u[1].toUpperCase()] : null; };
+    const units = list.map(l => unitOf(l.table));
+    const hasUnit = units.some(u => u !== null), kDef = units.find(u => u !== null) || 1;
+    const xs = new Set();
+    const parts = list.map(({ name, table: t, suggest: sg }, i) => {
+      const k = units[i] ?? kDef;
+      const map = new Map();
+      t.cols[0].forEach((x, r) => { if (Number.isFinite(x)) { const v = x * k; xs.add(v); map.set(v, r); } });
+      return { name, t, map, on: sg ? sg.on : [1] };
+    });
+    const X = [...xs].sort((a, b) => a - b);
+    const fmax = X.length ? Math.abs(X[X.length - 1]) : 0;
+    const unitOut = !hasUnit ? 1 : fmax >= 1e12 ? 1e12 : fmax >= 1e9 ? 1e9 : fmax >= 1e6 ? 1e6 : fmax >= 1e3 ? 1e3 : 1;
+    const xTitle = hasUnit ? `Fréquence (${OUT_LABEL[unitOut]})` : (list[0] ? list[0].table.names[0] : 'X');
+    const names = [hasUnit ? 'Freq (Hz)' : xTitle], cols = [X], on = [], src = [null];   // src[c] = source de la colonne c
+    for (const p of parts) for (let c = 1; c < p.t.nCols; c++) {
+      if (p.on.includes(c)) on.push(names.length);
+      src.push(p.name);
+      names.push(`${p.name} · ${p.t.names[c]}`);
+      cols.push(X.map(x => { const r = p.map.get(x); return r === undefined ? NaN : p.t.cols[c][r]; }));
+    }
+    const rows = X.map((_, r) => cols.map(c => Number.isFinite(c[r]) ? String(+c[r].toPrecision(7)) : ''));
+    const table = {
+      ok: true, sep: null, header: true, names, rows, cols, src, nRows: X.length, nCols: names.length, message: '',
+      info: `Comparaison · ${list.length} source${list.length > 1 ? 's' : ''} · ${X.length} abscisses`
+    };
+    const anyTs = list.some(l => l.suggest);
+    return { table, suggest: { x: 0, on, xTitle, yTitle: anyTs ? 'Amplitude (dB)' : '', unitIn: 1, unitOut } };
   }
 
   /* ---------- self-test (node -e ou console) ---------- */
@@ -193,7 +232,7 @@
     assert(ts && ts.nPorts === 2 && ts.rows.length === 2, 's2p détection');
     const tt = touchstoneToTable(ts);
     assert(tt.table.names[3] === 'S21 (dB)' && Math.abs(tt.table.cols[3][0] - 20 * Math.log10(Math.hypot(0.5, 0.5))) < 1e-9 && Math.abs(tt.table.cols[4][0] - 45) < 1e-9, 's2p table S21');
-    assert(tt.suggest.on[0] === 3 && tt.suggest.unitIn === 1e9 && tt.suggest.unitOut === 1e9, 's2p suggestion');
+    assert(tt.suggest.on.join() === '1,3' && tt.suggest.unitIn === 1e9 && tt.suggest.unitOut === 1e9, 's2p suggestion');
     const s1p = '# MHz S DB R 50\n100 -10 45\n200 -20 90\n';
     const t1 = detectTouchstone(s1p);
     assert(t1 && t1.nPorts === 1, 's1p détection');
@@ -204,8 +243,14 @@
     assert(t4 && t4.nPorts === 4 && t4.rows.length === 2, 's4p (continuation indentée) -> 4 ports');
     assert(detectTouchstone('# freq S21(dB)\n1 2\n2 3\n') === null, 'pas de faux positif Touchstone');
     assert(parseTable('# freq S21(dB)\n1 2\n2 3\n').names[1] === 'S21(dB)', 'commentaire # comme en-tête');
+    const mg = mergeTables([{ name: 'a', ...tt }, { name: 'b', table: parseTable('f (MHz);v\n1500;-1\n2000;-2\n'), suggest: null }]);
+    const c0 = mg.table.cols[0], cb = mg.table.cols[mg.table.names.indexOf('b · v')];
+    assert(c0.join() === '1000000000,1500000000,2000000000' && isNaN(cb[0]) && cb[1] === -1 && cb[2] === -2, 'fusion : union des X en Hz + NaN');
+    assert(mg.suggest.on.join() === '1,3,9' && mg.table.src[9] === 'b' && mg.suggest.unitOut === 1e9 && mg.table.cols[3][1] !== mg.table.cols[3][1], 'fusion : séries cochées');
+    const mu = mergeTables([{ name: 'a', ...tt }, { name: 'c', table: parseTable('f v\n1.5 -1\n'), suggest: null }]);
+    assert(mu.table.cols[0].join() === '1000000000,1500000000,2000000000', 'fusion : source sans unité -> unité du Touchstone');
     return true;
   }
 
-  root.plotterParse = { parseTable, detectTouchstone, touchstoneToTable, detectSeparator, splitLine, selfTest };
+  root.plotterParse = { parseTable, detectTouchstone, touchstoneToTable, mergeTables, detectSeparator, splitLine, selfTest };
 })();

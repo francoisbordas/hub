@@ -83,16 +83,33 @@
       title: ax.title || '',
       x: { title: ax.x.title || '', min: num(ax.x.min), max: num(ax.x.max), step: num(ax.x.step) },
       y: { title: ax.y.title || '', min: num(ax.y.min), max: num(ax.y.max), step: num(ax.y.step) },
-      series, ann
+      series, ann, theme: state.theme || 'light'
     };
   }
 
-  /* ---------- plugin Chart.js : fond blanc (PNG opaque) + lignes / marqueurs ---------- */
+  /* ---------- thèmes : fond clair / sombre (affichage, PNG, SVG ; le CSV et le LaTeX l'ignorent) ---------- */
+  const THEMES = {
+    light: { bg: '#ffffff', fg: '#111111', grid: '#000000', gridOp: 0.35, border: '#000000' },
+    dark:  { bg: '#000000', fg: '#e5e7eb', grid: '#ffffff', gridOp: 0.22, border: '#cbd5e1' }
+  };
+  const themeOf = pd => THEMES[pd && pd.theme] || THEMES.light;
+  const rgba = (hex, op) => { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${op})`; };
+  // en sombre, une couleur foncée est mélangée à du blanc jusqu'à une luminance ~0,65 (les couleurs choisies restent dans state)
+  function themeColor(c, theme) {
+    const m = /^#([0-9a-f]{6})$/i.exec(c || '');
+    if (theme !== 'dark' || !m) return c;
+    const n = parseInt(m[1], 16), rgb = [n >> 16, (n >> 8) & 255, n & 255];
+    const L = (0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]) / 255;
+    const f = L >= 0.65 ? 0 : (0.65 - L) / (1 - L);
+    return '#' + rgb.map(v => Math.round(v + (255 - v) * f).toString(16).padStart(2, '0')).join('');
+  }
+
+  /* ---------- plugin Chart.js : fond du thème (PNG opaque) + lignes / marqueurs ---------- */
   const annPlugin = {
     id: 'ann',
-    beforeDraw(chart) {
+    beforeDraw(chart, _args, opts) {
       const { ctx, width, height } = chart;
-      ctx.save(); ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, width, height); ctx.restore();
+      ctx.save(); ctx.fillStyle = (opts && opts.bg) || '#ffffff'; ctx.fillRect(0, 0, width, height); ctx.restore();
     },
     afterDatasetsDraw(chart, _args, opts) {
       const items = (opts && opts.items) || [];
@@ -114,7 +131,7 @@
         } else {
           const px = sx.getPixelForValue(a.x), py = sy.getPixelForValue(a.y);
           ctx.beginPath(); ctx.arc(px, py, 4.5, 0, 2 * Math.PI); ctx.fill();
-          ctx.lineWidth = 2; ctx.strokeStyle = '#ffffff'; ctx.stroke(); ctx.lineWidth = 1.5;
+          ctx.lineWidth = 2; ctx.strokeStyle = (opts && opts.bg) || '#ffffff'; ctx.stroke(); ctx.lineWidth = 1.5;
           if (a.label) { ctx.textAlign = 'left'; ctx.textBaseline = 'bottom'; ctx.fillText(a.label, px + 7, py - 6); }
         }
       }
@@ -126,8 +143,8 @@
   let chart = null;
   // nombre de décimales du pas (0.25 -> 2, 5 -> 0, 1e-7 -> 7) pour libeller les graduations sans arrondi trompeur
   function decimalsOf(step) { const s = String(+step.toPrecision(10)); const e = s.indexOf('e-'); if (e >= 0) return Number(s.slice(e + 2)); const i = s.indexOf('.'); return i < 0 ? 0 : s.length - i - 1; }
-  function tickOpts(step, min, max) {
-    const o = { color: '#111' };
+  function tickOpts(step, min, max, T) {
+    const o = { color: T.fg };
     const tooMany = Number.isFinite(min) && Number.isFinite(max) && (max - min) / step > 500;
     if (Number.isFinite(step) && step > 0 && !tooMany) {
       o.stepSize = step; o.maxTicksLimit = 1000; o.autoSkip = false;
@@ -136,19 +153,20 @@
     }
     return o;
   }
-  function axisOpts(a, step) {
+  function axisOpts(a, step, T) {
     return {
       type: 'linear', min: fin(a.min), max: fin(a.max),
-      title: { display: !!a.title, text: a.title, color: '#111', font: { size: 13 } },
-      ticks: tickOpts(step, a.min, a.max),
-      grid: { color: 'rgba(0,0,0,0.12)' }, border: { color: '#444' }
+      title: { display: !!a.title, text: a.title, color: T.fg, font: { size: 13 } },
+      ticks: tickOpts(step, a.min, a.max, T),
+      grid: { color: rgba(T.grid, T.gridOp) }, border: { color: T.border }
     };
   }
   function render(pd, canvas, hooks) {
     const Chart = root.Chart;
     if (!Chart || !canvas) return null;
+    const T = themeOf(pd);
     const datasets = pd.series.map(s => ({
-      label: s.label, data: s.points, borderColor: s.color, backgroundColor: s.color,
+      label: s.label, data: s.points, borderColor: themeColor(s.color, pd.theme), backgroundColor: themeColor(s.color, pd.theme),
       borderWidth: 2, pointRadius: 0, pointHitRadius: 8, tension: 0, fill: false, parsing: false
     }));
     const onRange = () => {
@@ -160,15 +178,15 @@
       animation: false, responsive: true, maintainAspectRatio: false, normalized: true,
       interaction: { mode: 'nearest', axis: 'x', intersect: false },
       plugins: {
-        title: { display: !!pd.title, text: pd.title, color: '#111', font: { size: 15, weight: '700' } },
-        legend: { display: pd.series.length > 0, position: 'top', labels: { color: '#111', boxWidth: 18, boxHeight: 3 } },
-        ann: { items: pd.ann },
+        title: { display: !!pd.title, text: pd.title, color: T.fg, font: { size: 15, weight: '700' } },
+        legend: { display: pd.series.length > 0, position: 'top', labels: { color: T.fg, boxWidth: 18, boxHeight: 3 } },
+        ann: { items: pd.ann.map(a => Object.assign({}, a, { color: themeColor(a.color, pd.theme) })), bg: T.bg },
         zoom: {
           zoom: { wheel: { enabled: true }, pinch: { enabled: true }, mode: 'xy', onZoomComplete: onRange },
           pan: { enabled: true, mode: 'xy', onPanComplete: onRange }
         }
       },
-      scales: { x: axisOpts(pd.x, pd.x.step), y: axisOpts(pd.y, pd.y.step) }
+      scales: { x: axisOpts(pd.x, pd.x.step, T), y: axisOpts(pd.y, pd.y.step, T) }
     };
     if (chart && chart.canvas !== canvas) { chart.destroy(); chart = null; }
     if (!chart) chart = new Chart(canvas.getContext('2d'), { type: 'line', data: { datasets }, options, plugins: [annPlugin] });
@@ -183,6 +201,66 @@
     const url = ch.toBase64Image('image/png', 1);
     ch.options.devicePixelRatio = prev; ch.resize();
     return url;
+  }
+
+  // SVG vectoriel recomposé depuis la mise en page Chart.js courante (zoom, graduations, légende) : ce qu'on voit est ce qu'on exporte
+  const xmlEsc = s => String(s === undefined || s === null ? '' : s).replace(/[<>&"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]));
+  function toSVG(ch, pd) {
+    const T = themeOf(pd), th = pd.theme, W = ch.width, H = ch.height, ca = ch.chartArea, sx = ch.scales.x, sy = ch.scales.y;
+    const r = v => Math.round(v * 10) / 10;
+    const text = (x, y, s, attrs, color) => `<text x="${r(x)}" y="${r(y)}" fill="${color || T.fg}" ${attrs || ''}>${xmlEsc(s)}</text>`;
+    const line = (x1, y1, x2, y2, stroke, extra) => `<line x1="${r(x1)}" y1="${r(y1)}" x2="${r(x2)}" y2="${r(y2)}" stroke="${stroke}" ${extra || ''}/>`;
+    const o = [
+      `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" font-family="Helvetica, Arial, sans-serif">`,
+      `<rect width="${W}" height="${H}" fill="${T.bg}"/>`,
+      `<defs><clipPath id="plotArea"><rect x="${r(ca.left)}" y="${r(ca.top)}" width="${r(ca.right - ca.left)}" height="${r(ca.bottom - ca.top)}"/></clipPath></defs>`
+    ];
+    const grid = `stroke-opacity="${T.gridOp}"`;
+    for (const t of sx.ticks) {
+      const px = sx.getPixelForValue(t.value);
+      o.push(line(px, ca.top, px, ca.bottom + 6, T.grid, grid), text(px, ca.bottom + 18, t.label, 'font-size="12" text-anchor="middle"'));
+    }
+    for (const t of sy.ticks) {
+      const py = sy.getPixelForValue(t.value);
+      o.push(line(ca.left - 6, py, ca.right, py, T.grid, grid), text(ca.left - 9, py + 4, t.label, 'font-size="12" text-anchor="end"'));
+    }
+    o.push(line(ca.left, ca.top, ca.left, ca.bottom, T.border), line(ca.left, ca.bottom, ca.right, ca.bottom, T.border));
+    // courbes
+    o.push('<g clip-path="url(#plotArea)" fill="none" stroke-width="2" stroke-linejoin="round">');
+    for (const s of pd.series) {
+      const pts = s.points.map(p => `${r(sx.getPixelForValue(p.x))},${r(sy.getPixelForValue(p.y))}`).join(' ');
+      o.push(`<polyline stroke="${themeColor(s.color, th)}" points="${pts}"/>`);
+    }
+    // annotations (même rendu que annPlugin)
+    for (const a of pd.ann) {
+      const c = themeColor(a.color, th);
+      if (a.kind === 'v') {
+        const px = sx.getPixelForValue(a.x);
+        o.push(line(px, ca.top, px, ca.bottom, c, 'stroke-width="1.5" stroke-dasharray="6 4"'));
+        if (a.label) o.push(text(px + 4, ca.top + 14, a.label, 'font-size="12"', c));
+      } else if (a.kind === 'h') {
+        const py = sy.getPixelForValue(a.y);
+        o.push(line(ca.left, py, ca.right, py, c, 'stroke-width="1.5" stroke-dasharray="6 4"'));
+        if (a.label) o.push(text(ca.left + 4, py - 4, a.label, 'font-size="12"', c));
+      } else {
+        const px = sx.getPixelForValue(a.x), py = sy.getPixelForValue(a.y);
+        o.push(`<circle cx="${r(px)}" cy="${r(py)}" r="4.5" fill="${c}" stroke="${T.bg}" stroke-width="2"/>`);
+        if (a.label) o.push(text(px + 7, py - 7, a.label, 'font-size="12"', c));
+      }
+    }
+    o.push('</g>');
+    // titres et légende aux positions calculées par Chart.js
+    if (pd.title && ch.titleBlock) { const b = ch.titleBlock; o.push(text((b.left + b.right) / 2, (b.top + b.bottom) / 2 + 5, pd.title, 'font-size="15" font-weight="700" text-anchor="middle"')); }
+    if (pd.x.title) o.push(text((ca.left + ca.right) / 2, sx.bottom - 6, pd.x.title, 'font-size="13" text-anchor="middle"'));
+    if (pd.y.title) { const cy = (ca.top + ca.bottom) / 2, x = sy.left + 12; o.push(text(x, cy, pd.y.title, `font-size="13" text-anchor="middle" transform="rotate(-90 ${r(x)} ${r(cy)})"`)); }
+    const lg = ch.legend;
+    if (lg && lg.legendHitBoxes && lg.legendItems) lg.legendHitBoxes.forEach((b, i) => {
+      const s = pd.series[i]; if (!s) return;
+      const cy = b.top + b.height / 2;
+      o.push(`<rect x="${r(b.left)}" y="${r(cy - 1.5)}" width="18" height="3" fill="${themeColor(s.color, th)}"/>`, text(b.left + 24, cy + 4, s.label, 'font-size="12"'));
+    });
+    o.push('</svg>');
+    return o.join('\n');
   }
 
   function escapeCsv(cell, sep) {
@@ -250,5 +328,5 @@
     return out.join('\n');
   }
 
-  root.plotterChart = { palettes, fmtNum, smooth, interpolateY, buildPlotData, render, toPNG, toCSV, toLaTeX, texEscape, getChart: () => chart };
+  root.plotterChart = { palettes, fmtNum, smooth, interpolateY, buildPlotData, render, toPNG, toSVG, themeColor, toCSV, toLaTeX, texEscape, getChart: () => chart };
 })();
