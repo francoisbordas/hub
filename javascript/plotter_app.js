@@ -136,7 +136,7 @@
     const pal = C.palettes[state.palette] || C.palettes.pastel, used = new Set();
     for (const s of state.series) {
       const o = old.get(s.name0);
-      if (o && o !== s) Object.assign(s, { on: o.on, color: o.color, colorAuto: o.colorAuto, label: o.label, k: o.k });
+      if (o && o !== s) Object.assign(s, { on: o.on, color: o.color, colorAuto: o.colorAuto, custom: o.custom, label: o.label, k: o.k });
       if (o && s.on) used.add(s.color);
     }
     for (const s of state.series) if (s.on && s.col !== state.x && !old.has(s.name0)) {
@@ -258,7 +258,7 @@
       // comparaison : une colonne non tracée tient sur une ligne (case + nom), les réglages n'apparaissent qu'une fois cochée
       if (src && !s.on) { box.append(el('label', { class: 'item compact' }, cb, el('span', { text: s.label }))); continue; }
       const color = el('input', { type: 'color', value: s.color, title: 'Couleur' });
-      color.addEventListener('input', () => { s.color = color.value; s.colorAuto = false; scheduleRender(); });
+      color.addEventListener('input', () => { s.color = color.value; s.colorAuto = false; s.custom = true; scheduleRender(); });
       const label = el('input', { type: 'text', value: s.label, title: 'Nom (légende et exports)' });
       label.addEventListener('input', () => { s.label = label.value; scheduleRender(); });
       const range = el('input', { type: 'range', min: 0, max: 50, step: 1, value: s.k, title: 'Lissage : moyenne glissante sur ±k points' });
@@ -298,7 +298,7 @@
       const label = el('input', { type: 'text', placeholder: 'texte', title: 'Texte affiché', value: a.label || '' });
       label.addEventListener('input', () => { a.label = label.value; scheduleRender(); });
       const color = el('input', { type: 'color', value: a.color || '#e11d48', title: 'Couleur' });
-      color.addEventListener('input', () => { a.color = color.value; scheduleRender(); });
+      color.addEventListener('input', () => { a.color = color.value; a.custom = true; scheduleRender(); });
       const del = el('button', { type: 'button', class: 'btn ghost icon', title: 'Supprimer', text: '✕' });
       del.addEventListener('click', () => { state.ann = state.ann.filter(z => z !== a); renderAnnList(); scheduleRender(); });
       list.append(el('div', { class: 'item' }, ...parts, label, color, del));
@@ -317,7 +317,7 @@
       x: kind === 'h' ? null : mid(r.x0, r.x1),
       y: (kind === 'v' || onSeries) ? null : mid(r.y0, r.y1),
       series: onSeries ? first.col : null,
-      label: '', color: onSeries ? first.color : '#e11d48'
+      label: '', color: onSeries ? first.color : '#e11d48', custom: onSeries && !!first.custom
     });
     renderAnnList(); scheduleRender();
   }

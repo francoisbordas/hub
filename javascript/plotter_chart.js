@@ -62,21 +62,21 @@
           if (Number.isFinite(x) && Number.isFinite(y)) pts.push({ x: x * kx, y: y * ky });
         }
         pts.sort((a, b) => a.x - b.x);
-        series.push({ col: s.col, label: s.label || t.names[s.col] || `Col ${s.col + 1}`, color: s.color || pal[idx % pal.length], k: s.k | 0, points: smooth(pts, s.k | 0) });
+        series.push({ col: s.col, label: s.label || t.names[s.col] || `Col ${s.col + 1}`, color: s.color || pal[idx % pal.length], custom: !!s.custom, k: s.k | 0, points: smooth(pts, s.k | 0) });
       });
     }
     const ann = [];
     for (const a of state.ann) {
       const color = a.color || '#e11d48';
-      if (a.kind === 'v') { const x = num(a.x); if (Number.isFinite(x)) ann.push({ kind: 'v', x, label: a.label || '', color }); }
-      else if (a.kind === 'h') { const y = num(a.y); if (Number.isFinite(y)) ann.push({ kind: 'h', y, label: a.label || '', color }); }
+      if (a.kind === 'v') { const x = num(a.x); if (Number.isFinite(x)) ann.push({ kind: 'v', x, label: a.label || '', color, custom: !!a.custom }); }
+      else if (a.kind === 'h') { const y = num(a.y); if (Number.isFinite(y)) ann.push({ kind: 'h', y, label: a.label || '', color, custom: !!a.custom }); }
       else {
         const x = num(a.x); let y = num(a.y);
         const bound = (a.series !== null && a.series !== undefined && a.series !== '');
         const sr = bound ? series.find(s => s.col === Number(a.series)) : null;
         if (bound) { if (!sr) continue; const yi = interpolateY(sr.points, x); if (yi === null) continue; y = yi; }
         if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
-        ann.push({ kind: 'm', x, y, label: a.label || `${fmtShort(x)} ; ${fmtShort(y)}`, color: a.color || (sr ? sr.color : '#e11d48') });
+        ann.push({ kind: 'm', x, y, label: a.label || `${fmtShort(x)} ; ${fmtShort(y)}`, color: a.color || (sr ? sr.color : '#e11d48'), custom: a.color ? !!a.custom : !!(sr && sr.custom) });
       }
     }
     return {
@@ -94,7 +94,8 @@
   };
   const themeOf = pd => THEMES[pd && pd.theme] || THEMES.light;
   const rgba = (hex, op) => { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${op})`; };
-  // en sombre, une couleur foncée est mélangée à du blanc jusqu'à une luminance ~0,65 (les couleurs choisies restent dans state)
+  // en sombre, une couleur de palette foncée est mélangée à du blanc jusqu'à une luminance ~0,65 ; une couleur choisie à la main (custom) est appliquée telle quelle
+  const shown = (o, th) => o.custom ? o.color : themeColor(o.color, th);
   function themeColor(c, theme) {
     const m = /^#([0-9a-f]{6})$/i.exec(c || '');
     if (theme !== 'dark' || !m) return c;
@@ -166,7 +167,7 @@
     if (!Chart || !canvas) return null;
     const T = themeOf(pd);
     const datasets = pd.series.map(s => ({
-      label: s.label, data: s.points, borderColor: themeColor(s.color, pd.theme), backgroundColor: themeColor(s.color, pd.theme),
+      label: s.label, data: s.points, borderColor: shown(s, pd.theme), backgroundColor: shown(s, pd.theme),
       borderWidth: 2, pointRadius: 0, pointHitRadius: 8, tension: 0, fill: false, parsing: false
     }));
     const onRange = () => {
@@ -180,7 +181,7 @@
       plugins: {
         title: { display: !!pd.title, text: pd.title, color: T.fg, font: { size: 15, weight: '700' } },
         legend: { display: pd.series.length > 0, position: 'top', labels: { color: T.fg, boxWidth: 18, boxHeight: 3 } },
-        ann: { items: pd.ann.map(a => Object.assign({}, a, { color: themeColor(a.color, pd.theme) })), bg: T.bg },
+        ann: { items: pd.ann.map(a => Object.assign({}, a, { color: shown(a, pd.theme) })), bg: T.bg },
         zoom: {
           zoom: { wheel: { enabled: true }, pinch: { enabled: true }, mode: 'xy', onZoomComplete: onRange },
           pan: { enabled: true, mode: 'xy', onPanComplete: onRange }
@@ -229,11 +230,11 @@
     o.push('<g clip-path="url(#plotArea)" fill="none" stroke-width="2" stroke-linejoin="round">');
     for (const s of pd.series) {
       const pts = s.points.map(p => `${r(sx.getPixelForValue(p.x))},${r(sy.getPixelForValue(p.y))}`).join(' ');
-      o.push(`<polyline stroke="${themeColor(s.color, th)}" points="${pts}"/>`);
+      o.push(`<polyline stroke="${shown(s, th)}" points="${pts}"/>`);
     }
     // annotations (même rendu que annPlugin)
     for (const a of pd.ann) {
-      const c = themeColor(a.color, th);
+      const c = shown(a, th);
       if (a.kind === 'v') {
         const px = sx.getPixelForValue(a.x);
         o.push(line(px, ca.top, px, ca.bottom, c, 'stroke-width="1.5" stroke-dasharray="6 4"'));
@@ -257,7 +258,7 @@
     if (lg && lg.legendHitBoxes && lg.legendItems) lg.legendHitBoxes.forEach((b, i) => {
       const s = pd.series[i]; if (!s) return;
       const cy = b.top + b.height / 2;
-      o.push(`<rect x="${r(b.left)}" y="${r(cy - 1.5)}" width="18" height="3" fill="${themeColor(s.color, th)}"/>`, text(b.left + 24, cy + 4, s.label, 'font-size="12"'));
+      o.push(`<rect x="${r(b.left)}" y="${r(cy - 1.5)}" width="18" height="3" fill="${shown(s, th)}"/>`, text(b.left + 24, cy + 4, s.label, 'font-size="12"'));
     });
     o.push('</svg>');
     return o.join('\n');
