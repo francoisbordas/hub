@@ -12,11 +12,12 @@
     text: '', source: 'table', table: null, touchstone: null,
     sources: [],  // {name, text} : fichiers importés et collages gardés, comparés avec le collage en cours
     x: 0,
-    series: [],   // {col, name0, label, color, colorAuto, k, on}
+    series: [],   // {col, name0, label, color, colorAuto, k, on, dash, mark}
     axes: { title: '', x: { title: '', min: null, max: null, step: null, unitIn: 1, unitOut: 1 }, y: { title: '', min: null, max: null, step: null, scale: 1 } },
-    ann: [],      // {id, kind:'v'|'h'|'m', x, y, series, label, color}
-    palette: 'pastel', latexMaxPoints: 2000,
-    theme: 'dark'    // 'light' | 'dark' : affichage + PNG / SVG
+    ann: [],      // {id, kind:'v'|'h'|'m', x, y, series, label, color, read:'none'|'all'|'sel', readCols:[col]}
+    legend: { show: true, fx: null, fy: null, cols: 1, frame: true },   // fx/fy : coin haut-gauche en fraction de la zone de tracé (null = haut-droit)
+    palette: 'standard', latexMaxPoints: 2000,
+    theme: 'light'    // 'light' | 'dark' : affichage + PNG / SVG
   };
   let annSeq = 0, lastPD = null, chart = null;
   const UNIT_LABEL = { HZ: 'Hz', KHZ: 'kHz', MHZ: 'MHz', GHZ: 'GHz', THZ: 'THz' };
@@ -60,7 +61,18 @@
     lastPD = C.buildPlotData(state);
     $('chartEmpty').hidden = lastPD.series.length > 0;
     if (!window.Chart) { setStatus('Chart.js non chargé (CDN) — CSV et LaTeX restent disponibles', 6000); return; }
-    chart = C.render(lastPD, $('chartCanvas'), { onRangeChange: setAxisRange });
+    chart = C.render(lastPD, $('chartCanvas'), { onRangeChange: setAxisRange, panAllowed: () => !drag });
+    renderReadouts();
+  }
+  // relevé des lectures sous chaque ligne du panneau (valeurs calculées par buildPlotData)
+  function renderReadouts() {
+    for (const box of document.querySelectorAll('.readout')) {
+      const a = lastPD && lastPD.ann.find(z => z.id === Number(box.dataset.ann));
+      box.innerHTML = '';
+      if (!a || !a.hits.length) { box.hidden = true; continue; }
+      box.hidden = false;
+      for (const h of a.hits) box.append(el('span', null, el('i', { style: `background:${h.color}` }), el('span', { text: h.label }), el('b', { text: C.fmtNum(+(a.kind === 'v' ? h.y : h.x).toPrecision(5)) })));
+    }
   }
   const scheduleRender = debounce(renderNow, 100);
 
@@ -130,19 +142,25 @@
     if (!list.length) { setChip('Aucune source lisible', true); clearTable(false); return; }
     // les noms fusionnés (« source · colonne ») sont uniques : réglages et marqueurs sont retrouvés par nom
     const old = new Map(state.series.map(s => [s.name0, s]));
-    const annNames = state.ann.map(a => a.series === null ? null : (state.series.find(s => s.col === a.series) || {}).name0);
+    const nameOf = col => (state.series.find(s => s.col === col) || {}).name0;
+    const annNames = state.ann.map(a => a.series === null ? null : nameOf(a.series));
+    const readNames = state.ann.map(a => (a.readCols || []).map(nameOf));
     const m = P.mergeTables(list);
     applyTable(m.table, m.suggest);
-    const pal = C.palettes[state.palette] || C.palettes.pastel, used = new Set();
+    const pal = C.palettes[state.palette] || C.palettes.standard, used = new Set();
     for (const s of state.series) {
       const o = old.get(s.name0);
-      if (o && o !== s) Object.assign(s, { on: o.on, color: o.color, colorAuto: o.colorAuto, custom: o.custom, label: o.label, k: o.k });
+      if (o && o !== s) Object.assign(s, { on: o.on, color: o.color, colorAuto: o.colorAuto, custom: o.custom, label: o.label, k: o.k, dash: o.dash, mark: o.mark });
       if (o && s.on) used.add(s.color);
     }
     for (const s of state.series) if (s.on && s.col !== state.x && !old.has(s.name0)) {
       s.color = pal.find(c => !used.has(c)) || s.color; s.colorAuto = false; used.add(s.color);
     }
-    state.ann.forEach((a, i) => { if (annNames[i]) { const s = state.series.find(z => z.name0 === annNames[i]); a.series = s ? s.col : null; } });
+    const colOf = n => { const s = state.series.find(z => z.name0 === n); return s ? s.col : null; };
+    state.ann.forEach((a, i) => {
+      if (annNames[i]) a.series = colOf(annNames[i]);
+      a.readCols = readNames[i].map(colOf).filter(c => c !== null);
+    });
     renderSeriesList(); renderAnnList(); scheduleRender();
     if (bad.length) setStatus('Illisible : ' + bad.join(', '), 6000);
   }
@@ -183,19 +201,21 @@
   function clearTable(resetChip = true) {
     state.table = null; state.series = [];
     renderXSelect(); renderSeriesList(); renderAnnList(); renderPreview();
-    if (resetChip) setChip('— colle des données pour commencer —');
+    if (resetChip) setChip('Colle des données pour commencer');
     scheduleRender();
   }
 
   function applyTable(t, suggest) {
     const old = new Map(state.series.map(s => [s.name0, s]));
     const sameHeader = old.size === t.names.length && t.names.every(n => old.has(n)); // même fichier ré-analysé : on garde les réglages
-    const pal = C.palettes[state.palette] || C.palettes.pastel;
+    const pal = C.palettes[state.palette] || C.palettes.standard;
+    // comparaison : la légende affiche le nom de colonne seul (« T_ame_moy_C »), sans la source ; renommable dans le panneau
+    const short = t.short || t.names;
     state.table = t;
     state.series = t.names.map((name, i) => {
       const o = sameHeader ? old.get(name) : null;
       return o ? Object.assign(o, { col: i })
-               : { col: i, name0: name, label: name, color: pal[Math.max(0, i - 1) % pal.length], colorAuto: true, k: 0, on: false };
+               : { col: i, name0: name, label: short[i], color: pal[Math.max(0, i - 1) % pal.length], colorAuto: true, k: 0, on: false, dash: 'solid', mark: 'none' };
     });
     if (suggest) { state.x = suggest.x; suggest.on.forEach(i => { if (state.series[i]) state.series[i].on = true; }); }
     else if (!sameHeader || state.x >= t.nCols) state.x = 0;
@@ -208,7 +228,10 @@
       if (!touched.yTitle || !state.axes.y.title) { state.axes.y.title = suggest.yTitle; $('yTitle').value = suggest.yTitle; }
     }
     // une annotation accrochée à une série disparue redevient libre
-    for (const a of state.ann) if (a.series !== null && !state.series.some(s => s.col === a.series)) a.series = null;
+    for (const a of state.ann) {
+      if (a.series !== null && !state.series.some(s => s.col === a.series)) a.series = null;
+      if (a.readCols) a.readCols = a.readCols.filter(c => state.series.some(s => s.col === c));
+    }
     setChip('✔ ' + t.info);
     renderXSelect(); renderSeriesList(); renderAnnList(); renderPreview(); scheduleRender();
   }
@@ -236,7 +259,7 @@
         const g = el('details', { class: 'group' }); g.open = !collapsed.has(name);
         g.style.borderLeftColor = first ? first.color : '';
         g.addEventListener('toggle', () => { g.open ? collapsed.delete(name) : collapsed.add(name); });
-        const sum = el('summary', null, el('strong', { text: '📄 ' + name }), el('span', { class: 'muted small', text: ` · ${mine.filter(z => z.on).length}/${mine.length} tracée(s)` }));
+        const sum = el('summary', null, el('strong', { text: name }), el('span', { class: 'muted small', text: `  ${mine.filter(z => z.on).length}/${mine.length} tracée(s)` }));
         if (state.sources.some(z => z.name === name)) {
           const del = el('button', { type: 'button', class: 'btn ghost icon del', title: 'Retirer cette source du graphe', text: '✕' });
           del.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); removeSource(name); });
@@ -250,7 +273,7 @@
         s.on = cb.checked;
         if (s.on && src && s.colorAuto) {   // comparaison : couleur pas encore utilisée par une autre courbe tracée
           const used = new Set(state.series.filter(z => z.on && z !== s).map(z => z.color));
-          const pal = C.palettes[state.palette] || C.palettes.pastel;
+          const pal = C.palettes[state.palette] || C.palettes.standard;
           s.color = pal.find(c => !used.has(c)) || s.color; s.colorAuto = false;
         }
         renderSeriesList(); renderAnnList(); scheduleRender();
@@ -264,10 +287,21 @@
       const range = el('input', { type: 'range', min: 0, max: 50, step: 1, value: s.k, title: 'Lissage : moyenne glissante sur ±k points' });
       const kLab = el('span', { class: 'small val', text: s.k ? `±${s.k} pts` : 'brut' });
       range.addEventListener('input', () => { s.k = Number(range.value); kLab.textContent = s.k ? `±${s.k} pts` : 'brut'; scheduleRender(); });
-      box.append(el('div', { class: 'item' }, cb, color, label, el('span', { class: 'break' }), el('span', { class: 'small', text: 'lissage' }), range, kLab));
+      const dash = optSelect(DASH_OPTS, s.dash, 'Style de trait', v => { s.dash = v; scheduleRender(); });
+      const mark = optSelect(MARK_OPTS, s.mark, 'Symbole sur la courbe', v => { s.mark = v; scheduleRender(); });
+      box.append(el('div', { class: 'item' }, cb, color, label, el('span', { class: 'break' }), dash, mark, el('span', { class: 'break' }), el('span', { class: 'small', text: 'lissage' }), range, kLab));
     }
   }
 
+  const DASH_OPTS = [['solid', '──── continu'], ['dashed', '– – – tirets'], ['dotted', '······ pointillé'], ['dashdot', '–·–·– tiret-point']];
+  const MARK_OPTS = [['none', 'sans symbole'], ['circle', '● rond'], ['rect', '■ carré'], ['triangle', '▲ triangle'], ['rectRot', '◆ losange'], ['crossRot', '✕ croix']];
+  function optSelect(opts, value, title, onChange) {
+    const sel = el('select', { title });
+    for (const [v, t] of opts) sel.append(el('option', { value: v, text: t }));
+    sel.value = value || opts[0][0];
+    sel.addEventListener('change', () => onChange(sel.value));
+    return sel;
+  }
   function seriesSelect(a) {
     const sel = el('select', { title: 'Accrocher le marqueur à une série (y calculé)' });
     sel.append(el('option', { value: '', text: '— libre —' }));
@@ -287,9 +321,24 @@
         return i;
       };
       const parts = [el('span', { class: 'kind', text: KIND[a.kind][0], title: KIND[a.kind][1] })];
-      if (a.kind === 'v') parts.push(numIn('x', 'x'));
-      else if (a.kind === 'h') parts.push(numIn('y', 'y'));
-      else {
+      let extra = null;
+      if (a.kind === 'v' || a.kind === 'h') {
+        parts.push(numIn(a.kind === 'v' ? 'x' : 'y', a.kind === 'v' ? 'x' : 'y'));
+        const plotted = state.series.filter(s => s.on && s.col !== state.x);
+        const read = optSelect([['none', 'sans lecture'], ['all', 'toutes les courbes'], ['sel', 'quelques courbes']], a.read, 'Afficher la valeur de chaque courbe sur cette ligne', v => {
+          a.read = v; if (v === 'sel' && !(a.readCols || []).length) a.readCols = plotted.map(s => s.col);
+          renderAnnList(); scheduleRender();
+        });
+        parts.push(read);
+        if (a.read === 'sel') {
+          extra = el('div', { class: 'picks' });
+          for (const s of plotted) {
+            const c = el('input', { type: 'checkbox' }); c.checked = (a.readCols || []).includes(s.col);
+            c.addEventListener('change', () => { const set = new Set(a.readCols || []); c.checked ? set.add(s.col) : set.delete(s.col); a.readCols = [...set]; scheduleRender(); });
+            extra.append(el('label', { class: 'pick' }, c, el('i', { style: `background:${s.color}` }), el('span', { text: s.label })));
+          }
+        }
+      } else {
         const xi = numIn('x', 'x'), sel = seriesSelect(a), yi = numIn('y', 'y');
         yi.disabled = a.series !== null;
         sel.addEventListener('change', () => { a.series = sel.value === '' ? null : Number(sel.value); yi.disabled = a.series !== null; scheduleRender(); });
@@ -301,7 +350,7 @@
       color.addEventListener('input', () => { a.color = color.value; a.custom = true; scheduleRender(); });
       const del = el('button', { type: 'button', class: 'btn ghost icon', title: 'Supprimer', text: '✕' });
       del.addEventListener('click', () => { state.ann = state.ann.filter(z => z !== a); renderAnnList(); scheduleRender(); });
-      list.append(el('div', { class: 'item' }, ...parts, label, color, del));
+      list.append(el('div', { class: 'item ann' }, ...parts, el('span', { class: 'break' }), label, color, del, extra, el('div', { class: 'readout', 'data-ann': a.id, hidden: '' })));
     }
   }
   function currentRange() {
@@ -317,7 +366,8 @@
       x: kind === 'h' ? null : mid(r.x0, r.x1),
       y: (kind === 'v' || onSeries) ? null : mid(r.y0, r.y1),
       series: onSeries ? first.col : null,
-      label: '', color: onSeries ? first.color : '#e11d48', custom: onSeries && !!first.custom
+      label: '', color: onSeries ? first.color : '#e11d48', custom: onSeries && !!first.custom,
+      read: kind === 'm' ? 'none' : 'all', readCols: []
     });
     renderAnnList(); scheduleRender();
   }
@@ -357,6 +407,34 @@
   function exportCSV() { if (!ensurePlot()) return; download(baseName() + '.csv', C.toCSV(lastPD, ','), 'text/csv;charset=utf-8'); setStatus('CSV téléchargé'); }
   function copyTSV() { if (!ensurePlot()) return; copyText(C.toCSV(lastPD, '\t')).then(() => setStatus('Données copiées (TSV)'), () => setStatus('Échec de la copie')); }
 
+  /* ---------- légende : réglages + glisser-déposer sur le graphe ---------- */
+  let drag = null;   // {dx, dy} : décalage pointeur / coin de la légende pendant le glisser
+  const legendBox = () => chart && chart.$layout && chart.$layout.legend;
+  function canvasPoint(e) { const r = $('chartCanvas').getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }
+  function inLegend(p) { const b = legendBox(); return !!b && p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h; }
+  $('chartCanvas').addEventListener('pointerdown', e => {
+    const p = canvasPoint(e); if (!inLegend(p)) return;
+    const b = legendBox(); drag = { dx: p.x - b.x, dy: p.y - b.y };
+    $('chartCanvas').setPointerCapture(e.pointerId); e.stopPropagation();
+  }, true);
+  $('chartCanvas').addEventListener('pointermove', e => {
+    const p = canvasPoint(e), cv = $('chartCanvas');
+    if (!drag) { cv.style.cursor = inLegend(p) ? 'move' : ''; return; }
+    const ca = chart.chartArea, b = legendBox();
+    // la légende reste dans le canvas ; position mémorisée relative à la zone de tracé (suit le redimensionnement et pgfplots)
+    const x = Math.min(Math.max(p.x - drag.dx, 0), chart.width - b.w), y = Math.min(Math.max(p.y - drag.dy, 0), chart.height - b.h);
+    state.legend.fx = (x - ca.left) / (ca.right - ca.left); state.legend.fy = (y - ca.top) / (ca.bottom - ca.top);
+    lastPD.legend.fx = state.legend.fx; lastPD.legend.fy = state.legend.fy;
+    chart.draw();
+  });
+  const endDrag = () => { if (drag) { drag = null; scheduleRender(); } };
+  $('chartCanvas').addEventListener('pointerup', endDrag);
+  $('chartCanvas').addEventListener('pointercancel', endDrag);
+  $('legendShow').addEventListener('change', e => { state.legend.show = e.target.checked; scheduleRender(); });
+  $('legendFrame').addEventListener('change', e => { state.legend.frame = e.target.checked; scheduleRender(); });
+  $('legendCols').addEventListener('input', e => { state.legend.cols = Math.min(8, Math.max(1, Number(e.target.value) || 1)); scheduleRender(); });
+  $('btnLegendReset').addEventListener('click', () => { state.legend.fx = state.legend.fy = null; scheduleRender(); setStatus('Légende en haut à droite'); });
+
   /* ---------- câblage ---------- */
   function bindAxis(id, obj, key, isNum) {
     const e = $(id);
@@ -376,7 +454,7 @@
   $('latexMaxPoints').addEventListener('input', e => { state.latexMaxPoints = Number(e.target.value) || 2000; });
   $('paletteSelect').addEventListener('change', e => {
     state.palette = e.target.value;
-    const pal = C.palettes[state.palette] || C.palettes.pastel;
+    const pal = C.palettes[state.palette] || C.palettes.standard;
     for (const s of state.series) if (s.colorAuto) s.color = pal[Math.max(0, s.col - 1) % pal.length];
     renderSeriesList(); renderAnnList(); scheduleRender();
   });
@@ -420,6 +498,7 @@
   renderXSelect(); renderSeriesList(); renderAnnList(); renderPreview();
   if (!window.Chart) setStatus('Chart.js non chargé (CDN) — CSV et LaTeX restent disponibles', 6000);
   if ($('inputText').value.trim()) parseNow();   // contenu restauré par le navigateur après rechargement
+  if (document.fonts) document.fonts.ready.then(scheduleRender);   // la légende est mesurée avec la police chargée
 
   window.plotterApp = { state, parseNow, loadFiles, removeSource, renderNow, showSParams, addAnn, setAxisRange, resetZoom, exportPNG, exportLatex, exportCSV, copyTSV, getPlotData: () => lastPD };
 })();

@@ -196,16 +196,16 @@
     const fmax = X.length ? Math.abs(X[X.length - 1]) : 0;
     const unitOut = !hasUnit ? 1 : fmax >= 1e12 ? 1e12 : fmax >= 1e9 ? 1e9 : fmax >= 1e6 ? 1e6 : fmax >= 1e3 ? 1e3 : 1;
     const xTitle = hasUnit ? `Fréquence (${OUT_LABEL[unitOut]})` : (list[0] ? list[0].table.names[0] : 'X');
-    const names = [hasUnit ? 'Freq (Hz)' : xTitle], cols = [X], on = [], src = [null];   // src[c] = source de la colonne c
+    const names = [hasUnit ? 'Freq (Hz)' : xTitle], cols = [X], on = [], src = [null], short = [names[0]];   // src[c] = source de la colonne c, short[c] = son nom sans la source
     for (const p of parts) for (let c = 1; c < p.t.nCols; c++) {
       if (p.on.includes(c)) on.push(names.length);
-      src.push(p.name);
+      src.push(p.name); short.push(p.t.names[c]);
       names.push(`${p.name} · ${p.t.names[c]}`);
       cols.push(X.map(x => { const r = p.map.get(x); return r === undefined ? NaN : p.t.cols[c][r]; }));
     }
     const rows = X.map((_, r) => cols.map(c => Number.isFinite(c[r]) ? String(+c[r].toPrecision(7)) : ''));
     const table = {
-      ok: true, sep: null, header: true, names, rows, cols, src, nRows: X.length, nCols: names.length, message: '',
+      ok: true, sep: null, header: true, names, short, rows, cols, src, nRows: X.length, nCols: names.length, message: '',
       info: `Comparaison · ${list.length} source${list.length > 1 ? 's' : ''} · ${X.length} abscisses`
     };
     const anyTs = list.some(l => l.suggest);
@@ -246,6 +246,7 @@
     const mg = mergeTables([{ name: 'a', ...tt }, { name: 'b', table: parseTable('f (MHz);v\n1500;-1\n2000;-2\n'), suggest: null }]);
     const c0 = mg.table.cols[0], cb = mg.table.cols[mg.table.names.indexOf('b · v')];
     assert(c0.join() === '1000000000,1500000000,2000000000' && isNaN(cb[0]) && cb[1] === -1 && cb[2] === -2, 'fusion : union des X en Hz + NaN');
+    assert(mg.table.short[9] === 'v' && mg.table.names[9] === 'b · v', 'fusion : nom court');
     assert(mg.suggest.on.join() === '1,3,9' && mg.table.src[9] === 'b' && mg.suggest.unitOut === 1e9 && mg.table.cols[3][1] !== mg.table.cols[3][1], 'fusion : séries cochées');
     const mu = mergeTables([{ name: 'a', ...tt }, { name: 'c', table: parseTable('f v\n1.5 -1\n'), suggest: null }]);
     assert(mu.table.cols[0].join() === '1000000000,1500000000,2000000000', 'fusion : source sans unité -> unité du Touchstone');

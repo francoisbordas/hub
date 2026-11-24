@@ -4,100 +4,154 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <title>Plotter — tracer & exporter</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2331363C'/%3E%3Cpath d='M7 6v19h19' fill='none' stroke='%2398A1AB' stroke-width='2.2' stroke-linecap='round'/%3E%3Cpath d='M9 21c3-1 4-11 7-11s4 7 9 4' fill='none' stroke='%23E5A93B' stroke-width='2.6' stroke-linecap='round'/%3E%3Ccircle cx='16' cy='10' r='2.6' fill='%23E5A93B'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
   <link rel="stylesheet" href="../style/plotter.css">
 </head>
 <body>
-  <header class="topbar">
-    <a id="btnHome" class="home-btn" href="../index.html">HUB</a>
-    <h1>Plotter</h1>
-    <p class="lead">Colle des données (CSV, TSV, colonnes, .s1p / .s2p) — chaque fichier importé ou collage s'ajoute au graphe pour comparer les courbes — le tracé se met à jour en direct.</p>
+  <!-- icônes (sprite inline, utilisées via <use href="#i-…">) -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <symbol id="i-hub" viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+      <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 15V4m0 0l-4 4m4-4l4 4M5 15v4h14v-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="i-trash" viewBox="0 0 24 24"><path d="M5 7h14M10 7V4h4v3m-7 0l1 13h8l1-13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="i-vline" viewBox="0 0 24 24"><path d="M12 3v18" stroke="currentColor" stroke-width="1.8" stroke-dasharray="3 2.5"/><path d="M4 16c3-6 5-9 8-9s5 4 8 6" fill="none" stroke="currentColor" stroke-width="1.6" opacity=".55"/><circle cx="12" cy="7" r="2.2" fill="currentColor"/></symbol>
+      <symbol id="i-hline" viewBox="0 0 24 24"><path d="M3 12h18" stroke="currentColor" stroke-width="1.8" stroke-dasharray="3 2.5"/><path d="M4 19c3-9 6-14 8-14s4 7 8 12" fill="none" stroke="currentColor" stroke-width="1.6" opacity=".55"/><circle cx="7.6" cy="12" r="2.2" fill="currentColor"/><circle cx="16.4" cy="12" r="2.2" fill="currentColor"/></symbol>
+      <symbol id="i-dot" viewBox="0 0 24 24"><path d="M3 18c4-8 7-11 10-11s5 3 8 5" fill="none" stroke="currentColor" stroke-width="1.6" opacity=".55"/><circle cx="13" cy="7" r="3" fill="currentColor"/></symbol>
+      <symbol id="i-fit" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M16 8V5a1 1 0 00-1-1H5a1 1 0 00-1 1v10a1 1 0 001 1h3" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
+      <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 4v11m0 0l-4-4m4 4l4-4M5 19h14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    </defs>
+  </svg>
+
+  <header class="appbar">
+    <a id="btnHome" class="home-btn" href="../index.html" title="Retour au hub"><svg class="ic"><use href="#i-hub"/></svg>HUB</a>
+    <div class="brand">
+      <svg class="logo" viewBox="0 0 32 32" aria-hidden="true">
+        <rect width="32" height="32" rx="7" fill="#31363C"/>
+        <path d="M7 6v19h19" fill="none" stroke="#98A1AB" stroke-width="2.2" stroke-linecap="round"/>
+        <path d="M9 21c3-1 4-11 7-11s4 7 9 4" fill="none" stroke="#E5A93B" stroke-width="2.6" stroke-linecap="round"/>
+        <circle cx="16" cy="10" r="2.6" fill="#E5A93B"/>
+      </svg>
+      <div>
+        <h1>Plotter</h1>
+        <p class="lead">Tableaux et Touchstone, tracés et exportés pour vos rapports</p>
+      </div>
+    </div>
     <span id="status" class="status" aria-live="polite"></span>
+    <div class="exports" role="group" aria-label="Exporter">
+      <button id="btnCopy" class="btn" type="button" title="Copier les données tracées (TSV)"><svg class="ic"><use href="#i-copy"/></svg>Copier</button>
+      <button id="btnCSV" class="btn" type="button" title="Télécharger les données tracées (CSV)">CSV</button>
+      <button id="btnLatex" class="btn" type="button" title="pgfplots standalone : copié et téléchargé">LaTeX</button>
+      <button id="btnSVG" class="btn" type="button" title="Image vectorielle SVG">SVG</button>
+      <button id="btnPNG" class="btn primary" type="button" title="Image PNG (2×)"><svg class="ic"><use href="#i-down"/></svg>PNG</button>
+    </div>
   </header>
 
   <main class="studio">
-    <!-- ===== colonne de réglages ===== -->
+    <!-- ===== réglages ===== -->
     <aside class="side">
-      <section class="card" aria-labelledby="h-data">
-        <h2 id="h-data"><span class="num">1</span> Données</h2>
-        <textarea id="inputText" class="paste" wrap="off" spellcheck="false"
-          placeholder="Colle ici : CSV / TSV / colonnes espacées / fichier .s1p .s2p&#10;(analyse automatique — Ctrl+Entrée pour forcer)"></textarea>
-        <div class="row">
-          <label>Séparateur
-            <select id="sepSelect" title="Auto = détection ; sinon force le séparateur">
-              <option value="auto" selected>auto</option>
-              <option value="&#9;">tabulation</option>
-              <option value=";">point-virgule</option>
-              <option value=",">virgule</option>
-              <option value="|">pipe</option>
-              <option value="ws">espaces</option>
-              <option value="custom">autre…</option>
-            </select>
-          </label>
-          <input id="customSep" type="text" maxlength="3" placeholder="sép." title="Séparateur personnalisé" hidden>
-          <label>Titres
-            <select id="headerMode" title="La première ligne contient-elle les noms des colonnes ?">
-              <option value="auto" selected>auto</option>
-              <option value="yes">1ʳᵉ ligne</option>
-              <option value="no">aucun</option>
-            </select>
-          </label>
-          <button id="btnFiles" class="btn" type="button" title="Un fichier = tracé simple ; plusieurs = comparaison sur le même graphe (ou glisser-déposer sur la zone de texte)">Importer fichier(s)…</button>
-          <input id="fileInput" type="file" multiple accept=".csv,.txt,.tsv,.dat,.prn,.s1p,.s2p,.s3p,.s4p,.snp" hidden>
-          <label title="Activé : chaque collage s'ajoute au graphe comme une source (comparaison). Désactivé : le collage remplace le contenu de la zone, comme avant."><input id="autoKeep" type="checkbox" checked> garder chaque collage</label>
-          <button id="btnClear" class="btn ghost" type="button" title="Vide la zone de texte et retire toutes les sources">Effacer</button>
+      <details class="panel" open>
+        <summary><h2>Données</h2></summary>
+        <div class="panel-body">
+          <textarea id="inputText" class="paste" wrap="off" spellcheck="false"
+            placeholder="Colle un tableau (CSV, TSV, colonnes) ou un fichier .s1p / .s2p, ou dépose des fichiers ici.&#10;Ctrl+Entrée pour relancer l'analyse."></textarea>
+          <div class="row">
+            <button id="btnFiles" class="btn" type="button" title="Un fichier = tracé simple ; plusieurs = comparaison sur le même graphe (ou glisser-déposer sur la zone de texte)"><svg class="ic"><use href="#i-upload"/></svg>Importer des fichiers</button>
+            <input id="fileInput" type="file" multiple accept=".csv,.txt,.tsv,.dat,.prn,.s1p,.s2p,.s3p,.s4p,.snp" hidden>
+            <button id="btnClear" class="btn ghost" type="button" title="Vide la zone de texte et retire toutes les sources"><svg class="ic"><use href="#i-trash"/></svg>Tout effacer</button>
+          </div>
+          <div class="row">
+            <label>Séparateur
+              <select id="sepSelect" title="Auto = détection ; sinon force le séparateur">
+                <option value="auto" selected>auto</option>
+                <option value="&#9;">tabulation</option>
+                <option value=";">point-virgule</option>
+                <option value=",">virgule</option>
+                <option value="|">pipe</option>
+                <option value="ws">espaces</option>
+                <option value="custom">autre…</option>
+              </select>
+            </label>
+            <input id="customSep" type="text" maxlength="3" placeholder="sép." title="Séparateur personnalisé" hidden>
+            <label>En-tête
+              <select id="headerMode" title="La première ligne contient-elle les noms des colonnes ?">
+                <option value="auto" selected>auto</option>
+                <option value="yes">1ʳᵉ ligne</option>
+                <option value="no">aucun</option>
+              </select>
+            </label>
+          </div>
+          <label class="check" title="Activé : chaque collage s'ajoute au graphe comme une source (comparaison). Désactivé : le collage remplace le contenu de la zone."><input id="autoKeep" type="checkbox" checked> Ajouter chaque collage comme une nouvelle source</label>
+          <div id="infoChip" class="chip muted">Colle des données pour commencer</div>
+          <div id="tsBanner" class="banner" hidden>
+            <span>Fichier Touchstone détecté : <span id="tsInfo"></span></span>
+            <button id="btnShowS" class="btn primary" type="button">Afficher les paramètres S</button>
+          </div>
         </div>
-        <div id="infoChip" class="chip muted">— colle des données pour commencer —</div>
-        <div id="tsBanner" class="banner" hidden>
-          <span>⚡ Touchstone détecté — <span id="tsInfo"></span></span>
-          <button id="btnShowS" class="btn primary" type="button">Afficher les paramètres S</button>
-        </div>
-      </section>
+      </details>
 
-      <section class="card" aria-labelledby="h-series">
-        <h2 id="h-series"><span class="num">2</span> Séries</h2>
-        <label class="row">Axe X <select id="xSelect" class="grow"></select></label>
-        <div id="seriesList" class="list"></div>
-      </section>
-
-      <section class="card" aria-labelledby="h-ann">
-        <h2 id="h-ann"><span class="num">3</span> Lignes &amp; marqueurs</h2>
-        <div class="row">
-          <button id="btnAddV" class="btn" type="button" title="Ligne verticale à x">+ verticale</button>
-          <button id="btnAddH" class="btn" type="button" title="Ligne horizontale à y">+ horizontale</button>
-          <button id="btnAddM" class="btn" type="button" title="Point annoté (accroché à une série ou libre)">+ marqueur</button>
+      <details class="panel" open>
+        <summary><h2>Courbes</h2></summary>
+        <div class="panel-body">
+          <label class="row field">Axe X <select id="xSelect" class="grow"></select></label>
+          <div id="seriesList" class="list"></div>
         </div>
-        <div id="annList" class="list"></div>
-      </section>
+      </details>
+
+      <details class="panel" open>
+        <summary><h2>Lignes et lectures</h2></summary>
+        <div class="panel-body">
+          <div class="tools">
+            <button id="btnAddV" class="tool" type="button" title="Ligne verticale à X fixé ; lit la valeur Y de chaque courbe"><svg><use href="#i-vline"/></svg>Lecture à X</button>
+            <button id="btnAddH" class="tool" type="button" title="Ligne horizontale à Y fixé ; lit les X où chaque courbe la croise"><svg><use href="#i-hline"/></svg>Lecture à Y</button>
+            <button id="btnAddM" class="tool" type="button" title="Point annoté (accroché à une courbe ou libre)"><svg><use href="#i-dot"/></svg>Point</button>
+          </div>
+          <div id="annList" class="list"></div>
+        </div>
+      </details>
+
+      <details class="panel" open>
+        <summary><h2>Légende</h2></summary>
+        <div class="panel-body">
+          <p class="hint">Glisse la légende directement sur le graphe pour la placer.</p>
+          <div class="row">
+            <label class="check"><input id="legendShow" type="checkbox" checked> Afficher</label>
+            <label class="check"><input id="legendFrame" type="checkbox" checked> Cadre</label>
+            <label>Colonnes <input id="legendCols" type="number" min="1" max="8" step="1" value="1"></label>
+            <button id="btnLegendReset" class="btn ghost" type="button">Remettre en haut à droite</button>
+          </div>
+        </div>
+      </details>
     </aside>
 
     <!-- ===== graphe ===== -->
     <section class="stage">
-      <div class="toolbar">
-        <strong>Graphe</strong>
-        <span class="muted hint">molette = zoom · glisser = déplacer</span>
-        <span class="spacer"></span>
-        <button id="btnResetZoom" class="btn ghost" type="button" title="Revenir à l'échelle automatique">Réinitialiser le zoom</button>
-        <button id="btnCopy" class="btn" type="button" title="Copier les données tracées (TSV)">Copier</button>
-        <button id="btnCSV" class="btn" type="button" title="Télécharger les données tracées (CSV)">CSV</button>
-        <button id="btnLatex" class="btn" type="button" title="pgfplots standalone : copié et téléchargé">LaTeX</button>
-        <select id="themeSelect" title="Fond du graphe, appliqué à l'affichage et aux exports PNG / SVG">
-          <option value="light">Fond clair</option>
-          <option value="dark" selected>Fond sombre</option>
-        </select>
-        <button id="btnSVG" class="btn" type="button" title="Image vectorielle SVG (fond du thème choisi)">SVG</button>
-        <button id="btnPNG" class="btn primary" type="button" title="Image PNG (2×, fond du thème choisi)">PNG</button>
-      </div>
-      <div id="chartWrap" class="chart-wrap dark">
+      <div id="chartWrap" class="chart-wrap">
         <canvas id="chartCanvas" aria-label="Zone graphique" role="img"></canvas>
-        <div id="chartEmpty" class="chart-empty">Aucune donnée — colle un tableau ou un fichier .s2p à gauche</div>
+        <div id="chartEmpty" class="chart-empty">
+          <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M7 6v19h19" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M9 21c3-1 4-11 7-11s4 7 9 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-dasharray="2 2.5"/></svg>
+          <p>Aucune courbe pour l'instant.<br>Colle un tableau ou dépose un fichier .csv / .s2p dans « Données ».</p>
+        </div>
+        <div class="chart-tools">
+          <select id="themeSelect" title="Fond du graphe, appliqué à l'affichage et aux exports PNG / SVG">
+            <option value="light" selected>Fond blanc</option>
+            <option value="dark">Fond noir</option>
+          </select>
+          <button id="btnResetZoom" class="btn icon" type="button" title="Réinitialiser le zoom (échelle automatique)"><svg class="ic"><use href="#i-fit"/></svg></button>
+        </div>
       </div>
+      <p class="hint stage-hint">Molette : zoom. Glisser : déplacer la vue. Les exports suivent la vue affichée.</p>
 
-      <section class="card axes" aria-label="Axes">
+      <section class="panel axes" aria-label="Axes">
         <div class="row">
           <label class="grow">Titre <input id="chartTitle" type="text" placeholder="Titre du graphique (aussi nom des fichiers exportés)"></label>
           <label>Palette
             <select id="paletteSelect">
-              <option value="pastel" selected>pastel</option>
+              <option value="standard" selected>standard</option>
+              <option value="pastel">pastel</option>
               <option value="vives">vives</option>
               <option value="sombres">sombres</option>
               <option value="mono">monochrome</option>
@@ -106,7 +160,7 @@
         </div>
         <div class="row">
           <span class="axis-name">X</span>
-          <label class="grow">titre <input id="xTitle" type="text" placeholder="Fréquence (GHz)"></label>
+          <label class="grow">Titre <input id="xTitle" type="text" placeholder="Fréquence (GHz)"></label>
           <label>min <input id="xMin" type="number" step="any" placeholder="auto"></label>
           <label>max <input id="xMax" type="number" step="any" placeholder="auto"></label>
           <label>pas <input id="xStep" type="number" step="any" min="0" placeholder="auto"></label>
@@ -123,7 +177,7 @@
         </div>
         <div class="row">
           <span class="axis-name">Y</span>
-          <label class="grow">titre <input id="yTitle" type="text" placeholder="Amplitude (dB)"></label>
+          <label class="grow">Titre <input id="yTitle" type="text" placeholder="Amplitude (dB)"></label>
           <label>min <input id="yMin" type="number" step="any" placeholder="auto"></label>
           <label>max <input id="yMax" type="number" step="any" placeholder="auto"></label>
           <label>pas <input id="yStep" type="number" step="any" min="0" placeholder="auto"></label>
@@ -136,8 +190,8 @@
         </div>
       </section>
 
-      <details id="previewDetails" class="card preview">
-        <summary>Aperçu des données <span id="previewMeta" class="muted"></span></summary>
+      <details id="previewDetails" class="panel preview">
+        <summary><h2>Aperçu des données <span id="previewMeta" class="muted"></span></h2></summary>
         <div id="previewWrap" class="preview-wrap"></div>
       </details>
     </section>
