@@ -257,7 +257,7 @@
   // nombre de décimales du pas (0.25 -> 2, 5 -> 0, 1e-7 -> 7) pour libeller les graduations sans arrondi trompeur
   function decimalsOf(step) { const s = String(+step.toPrecision(10)); const e = s.indexOf('e-'); if (e >= 0) return Number(s.slice(e + 2)); const i = s.indexOf('.'); return i < 0 ? 0 : s.length - i - 1; }
   function tickOpts(step, min, max, T) {
-    const o = { color: T.fg };
+    const o = { color: T.fg, includeBounds: false };
     const tooMany = Number.isFinite(min) && Number.isFinite(max) && (max - min) / step > 500;
     if (Number.isFinite(step) && step > 0 && !tooMany) {
       o.stepSize = step; o.maxTicksLimit = 1000; o.autoSkip = false;

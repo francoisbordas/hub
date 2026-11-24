@@ -117,11 +117,8 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent)}
 .chart-empty{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:10px;color:#7A828B;text-align:center;font-size:13.5px;pointer-events:none}
 .chart-empty svg{width:56px;height:56px;color:#B4BAC1}
 .chart-empty p{margin:0;line-height:1.55}
-.chart-tools{position:absolute;top:10px;left:10px;display:flex;gap:6px;opacity:.35;transition:opacity .15s}
-.chart-wrap:hover .chart-tools,.chart-tools:focus-within{opacity:1}
-.chart-tools select,.chart-tools .btn{height:28px;border-color:#D5D9DE;background:#fff;color:#2A2F35;font-size:12px}
-.chart-wrap.dark .chart-tools select,.chart-wrap.dark .chart-tools .btn{border-color:#444;background:#111;color:#ddd}
-.stage-hint{padding-left:2px}
+.stage-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.stage-bar .hint{flex:1 1 200px}
 .axis-name{width:18px;color:var(--accent);font-weight:600}
 
 /* ---------- aperçu ---------- */

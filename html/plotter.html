@@ -129,21 +129,21 @@
 
     <!-- ===== graphe ===== -->
     <section class="stage">
+      <div class="stage-bar">
+        <p class="hint">Molette : zoom. Glisser : déplacer la vue. Les exports suivent la vue affichée.</p>
+        <select id="themeSelect" title="Fond du graphe, appliqué à l'affichage et aux exports PNG / SVG">
+          <option value="light" selected>Fond blanc</option>
+          <option value="dark">Fond noir</option>
+        </select>
+        <button id="btnResetZoom" class="btn" type="button" title="Revenir à l'échelle automatique"><svg class="ic"><use href="#i-fit"/></svg>Réinitialiser le zoom</button>
+      </div>
       <div id="chartWrap" class="chart-wrap">
         <canvas id="chartCanvas" aria-label="Zone graphique" role="img"></canvas>
         <div id="chartEmpty" class="chart-empty">
           <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M7 6v19h19" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M9 21c3-1 4-11 7-11s4 7 9 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-dasharray="2 2.5"/></svg>
           <p>Aucune courbe pour l'instant.<br>Colle un tableau ou dépose un fichier .csv / .s2p dans « Données ».</p>
         </div>
-        <div class="chart-tools">
-          <select id="themeSelect" title="Fond du graphe, appliqué à l'affichage et aux exports PNG / SVG">
-            <option value="light" selected>Fond blanc</option>
-            <option value="dark">Fond noir</option>
-          </select>
-          <button id="btnResetZoom" class="btn icon" type="button" title="Réinitialiser le zoom (échelle automatique)"><svg class="ic"><use href="#i-fit"/></svg></button>
-        </div>
       </div>
-      <p class="hint stage-hint">Molette : zoom. Glisser : déplacer la vue. Les exports suivent la vue affichée.</p>
 
       <section class="panel axes" aria-label="Axes">
         <div class="row">
