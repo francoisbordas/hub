@@ -19,7 +19,46 @@
     sombres: ['#0b1228', '#7f1d1d', '#1e3a8a', '#14532d', '#4b5563', '#78350f'],
     mono:    ['#111827', '#374151', '#6b7280', '#9ca3af', '#d1d5db']
   };
-  const FONT = '"IBM Plex Sans", Helvetica, Arial, sans-serif';
+  const FAMILIES = {
+    plex: '"IBM Plex Sans", Helvetica, Arial, sans-serif',
+    arial: 'Arial, Helvetica, "Liberation Sans", sans-serif',
+    calibri: 'Calibri, Carlito, "Segoe UI", sans-serif',
+    verdana: 'Verdana, Geneva, "DejaVu Sans", sans-serif',
+    times: '"Times New Roman", Times, "Liberation Serif", serif',
+    georgia: 'Georgia, "DejaVu Serif", serif',
+    mono: '"IBM Plex Mono", "Courier New", monospace'
+  };
+  // textes du graphe : taille (px), gras, italique, souligné ; défauts = rendu historique
+  const FONT_DEF = { title: [15, true], xTitle: [13], yTitle: [13], xTicks: [12], yTicks: [12], legend: [12], ann: [12], hits: [11, true] };
+  const fontDefaults = () => Object.fromEntries(Object.entries(FONT_DEF).map(([k, [size, b]]) => [k, { size, b: !!b, i: false, u: false }]));
+  function fontsOf(F) {
+    F = F || {}; const it = F.items || {}, out = { fam: FAMILIES[F.family] || FAMILIES.plex };
+    for (const [k, d] of Object.entries(fontDefaults())) {
+      const f = it[k] || d, size = Number(f.size);
+      out[k] = { size: Number.isFinite(size) ? Math.min(72, Math.max(6, size)) : d.size, b: !!f.b, i: !!f.i, u: !!f.u };
+    }
+    return out;
+  }
+  const cssFont = (f, fam) => `${f.i ? 'italic ' : ''}${f.b ? 600 : 400} ${f.size}px ${fam}`;
+  const cjFont = (f, fam) => ({ family: fam, size: f.size, weight: f.b ? '600' : '400', style: f.i ? 'italic' : 'normal' });
+  const svgFont = f => `font-size="${f.size}"${f.b ? ' font-weight="600"' : ''}${f.i ? ' font-style="italic"' : ''}${f.u ? ' text-decoration="underline"' : ''}`;
+  // décalage (px) de la ligne de base `baseline` du canvas vers la ligne de base alphabétique : le SVG place ainsi ses textes exactement comme le canvas
+  let mctx = null;
+  function baseShift(font, baseline) {
+    if (!baseline || baseline === 'alphabetic' || typeof document === 'undefined') return 0;
+    const c = mctx || (mctx = document.createElement('canvas').getContext('2d'));
+    c.font = font; c.textBaseline = 'alphabetic'; const a = c.measureText('Hg').actualBoundingBoxAscent;
+    c.textBaseline = baseline; return a - c.measureText('Hg').actualBoundingBoxAscent;
+  }
+  // souligné canvas : à appeler juste après fillText, avec les mêmes font / textAlign / textBaseline
+  function uline(ctx, text, x, y, f) {
+    if (!f.u || !text) return;
+    const w = ctx.measureText(text).width, al = ctx.textAlign;
+    const x0 = al === 'center' ? x - w / 2 : (al === 'right' || al === 'end') ? x - w : x;
+    const yu = y + baseShift(ctx.font, ctx.textBaseline) + Math.max(1, f.size * 0.1);
+    ctx.save(); ctx.lineWidth = Math.max(1, f.size / 15); ctx.strokeStyle = ctx.fillStyle; ctx.setLineDash([]);
+    ctx.beginPath(); ctx.moveTo(x0, yu); ctx.lineTo(x0 + w, yu); ctx.stroke(); ctx.restore();
+  }
   const DASH = { solid: [], dashed: [8, 5], dotted: [2, 4], dashdot: [9, 4, 2, 4] };
   const TEX_DASH = { solid: 'solid', dashed: 'dashed', dotted: 'dotted', dashdot: 'dashdotted' };
   const TEX_MARK = { circle: '*', rect: 'square*', triangle: 'triangle*', rectRot: 'diamond*', crossRot: 'x' };
@@ -119,7 +158,7 @@
       title: ax.title || '',
       x: { title: ax.x.title || '', min: num(ax.x.min), max: num(ax.x.max), step: num(ax.x.step) },
       y: { title: ax.y.title || '', min: num(ax.y.min), max: num(ax.y.max), step: num(ax.y.step) },
-      series, ann, theme: state.theme || 'light',
+      series, ann, theme: state.theme || 'light', fonts: fontsOf(state.fonts),
       legend: { show: L.show !== false, fx: Number.isFinite(L.fx) ? L.fx : null, fy: Number.isFinite(L.fy) ? L.fy : null, cols: Math.max(1, L.cols | 0 || 1), frame: L.frame !== false }
     };
   }
@@ -143,12 +182,14 @@
   }
 
   /* ---------- mise en page partagée canvas / SVG ---------- */
-  const LG = { sw: 28, gap: 6, padX: 9, padY: 6, rowH: 19, colGap: 16, font: 12 };
+  // dimensions de la légende proportionnelles à sa taille de police (référence 12 px)
+  const lgDims = f => { const k = f.size / 12; return { k, sw: 28 * k, gap: 6 * k, padX: 9 * k, padY: 6 * k, rowH: 19 * k, colGap: 16 * k }; };
   // légende : coin haut-gauche en fraction de la zone de tracé (fx, fy) ; null = coin haut-droit intérieur
   function legendLayout(ctx, pd, ca) {
     const L = pd.legend;
     if (!L || !L.show || !pd.series.length) return null;
-    ctx.save(); ctx.font = `${LG.font}px ${FONT}`;
+    const LG = lgDims(pd.fonts.legend);
+    ctx.save(); ctx.font = cssFont(pd.fonts.legend, pd.fonts.fam);
     const n = pd.series.length, cols = Math.min(L.cols, n), rows = Math.ceil(n / cols);
     const colW = new Array(cols).fill(0);
     pd.series.forEach((s, i) => { colW[i % cols] = Math.max(colW[i % cols], LG.sw + LG.gap + ctx.measureText(s.label).width); });
@@ -162,21 +203,22 @@
       let ox = x + LG.padX; for (let k = 0; k < c; k++) ox += colW[k] + LG.colGap;
       return { x: ox, y: y + LG.padY + r * LG.rowH + LG.rowH / 2, s };
     });
-    return { x, y, w, h, items, fx: (x - ca.left) / cw, fy: (y - ca.top) / chh };
+    return { x, y, w, h, items, LG, fx: (x - ca.left) / cw, fy: (y - ca.top) / chh };
   }
   // étiquettes de lecture : valeur Y à droite de la verticale, valeur X au-dessus de l'horizontale, écartées pour ne pas se chevaucher
   function hitLayout(ctx, pd, sx, sy) {
-    const out = [];
-    ctx.save(); ctx.font = `600 11px ${FONT}`;
+    const out = [], fs = pd.fonts.hits.size;
+    ctx.save(); ctx.font = cssFont(pd.fonts.hits, pd.fonts.fam);
     for (const a of pd.ann) {
       if (!a.hits || !a.hits.length) continue;
       const hs = a.hits.map(h => ({ h, px: sx.getPixelForValue(h.x), py: sy.getPixelForValue(h.y), text: fmtShort(a.kind === 'v' ? h.y : h.x) }));
       if (a.kind === 'v') {
-        hs.sort((p, q) => p.py - q.py); let last = -Infinity;
-        for (const p of hs) { p.ly = Math.max(p.py + 4, last + 14); last = p.ly; p.lx = p.px + 7; p.align = 'left'; }
+        // le premier relevé passe sous le texte de la ligne (ancré en haut de la zone de tracé)
+        hs.sort((p, q) => p.py - q.py); let last = a.label ? sy.top + pd.fonts.ann.size - fs / 2 + 3 : -Infinity;
+        for (const p of hs) { p.ly = Math.max(p.py + fs * 0.36, last + fs + 3); last = p.ly; p.lx = p.px + 7; p.align = 'left'; }
       } else {
         hs.sort((p, q) => p.px - q.px); let right = -Infinity;
-        for (const p of hs) { const w = ctx.measureText(p.text).width; p.lx = Math.max(p.px - w / 2, right + 6); right = p.lx + w; p.ly = p.py - 7; p.align = 'left'; }
+        for (const p of hs) { const w = ctx.measureText(p.text).width; p.lx = Math.max(p.px - w / 2, right + 6); right = p.lx + w; p.ly = p.py - fs * 0.64; p.align = 'left'; }
       }
       out.push(...hs);
     }
@@ -185,12 +227,45 @@
   }
 
   /* ---------- plugin Chart.js : fond, lignes / marqueurs / lectures, légende ---------- */
-  function drawSample(ctx, s, x, y, color, bg) {
+  function drawSample(ctx, s, x, y, color, LG) {
+    const k = LG.k;
     ctx.save();
-    ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = 2; ctx.setLineDash(DASH[s.dash] || []);
+    ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = 2 * k; ctx.setLineDash((DASH[s.dash] || []).map(v => v * k));
     ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + LG.sw, y); ctx.stroke(); ctx.setLineDash([]);
-    if (s.mark !== 'none' && root.Chart) { ctx.lineWidth = 1.5; root.Chart.helpers.drawPoint(ctx, { pointStyle: s.mark, radius: MARK_R, rotation: 0, borderWidth: 1.5 }, x + LG.sw / 2, y); }
+    if (s.mark !== 'none' && root.Chart) { ctx.lineWidth = 1.5 * k; root.Chart.helpers.drawPoint(ctx, { pointStyle: s.mark, radius: MARK_R * k, rotation: 0, borderWidth: 1.5 * k }, x + LG.sw / 2, y); }
     ctx.restore();
+  }
+  // légende (graphe et export « légende seule ») ; boxFill = remplissage du cadre (null = aucun)
+  function drawLegend(ctx, pd, lg, boxFill) {
+    const T = themeOf(pd), f = pd.fonts.legend, LG = lg.LG;
+    ctx.save();
+    if (pd.legend.frame) {
+      ctx.strokeStyle = rgba(T.grid, 0.35); ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.rect(Math.round(lg.x) + 0.5, Math.round(lg.y) + 0.5, Math.round(lg.w), Math.round(lg.h));
+      if (boxFill) { ctx.fillStyle = boxFill; ctx.fill(); }
+      ctx.stroke();
+    }
+    ctx.font = cssFont(f, pd.fonts.fam); ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+    for (const it of lg.items) {
+      drawSample(ctx, it.s, it.x, it.y, shown(it.s, pd.theme), LG);
+      const tx = it.x + LG.sw + LG.gap;
+      ctx.fillStyle = T.fg; ctx.fillText(it.s.label, tx, it.y); uline(ctx, it.s.label, tx, it.y, f);
+    }
+    ctx.restore();
+  }
+  // position du texte d'une ligne / d'un point (mêmes ancrages pour le canvas et le SVG)
+  function annLabelPos(a, sx, sy, ca) {
+    if (a.kind === 'v') return { x: sx.getPixelForValue(a.x) + 4, y: ca.top + 4, base: 'top' };
+    if (a.kind === 'h') return { x: ca.left + 4, y: sy.getPixelForValue(a.y) - 3, base: 'bottom' };
+    return { x: sx.getPixelForValue(a.x) + 7, y: sy.getPixelForValue(a.y) - 6, base: 'bottom' };
+  }
+  // centres des titres dessinés par Chart.js, recalculés comme Chart.js 4 (titre : padding 10 ; titres d'axes : padding 4 ; lineHeight 1,2)
+  function textLayout(chart, pd) {
+    const F = pd.fonts, sx = chart.scales.x, sy = chart.scales.y, out = {};
+    if (pd.title && chart.titleBlock) { const b = chart.titleBlock; out.title = { x: (b.left + b.right) / 2, y: b.top + 10 + F.title.size * 0.6, rot: 0, s: pd.title, f: F.title }; }
+    if (pd.x.title) out.x = { x: (sx.left + sx.right) / 2, y: sx.bottom - 4 - F.xTitle.size * 0.6, rot: 0, s: pd.x.title, f: F.xTitle };
+    if (pd.y.title) out.y = { x: sy.left + 4 + F.yTitle.size * 0.6, y: (sy.top + sy.bottom) / 2, rot: -90, s: pd.y.title, f: F.yTitle };
+    return out;
   }
   const annPlugin = {
     id: 'ann',
@@ -200,37 +275,35 @@
     },
     afterDatasetsDraw(chart, _args, opts) {
       const pd = curPd; if (!pd) return;
-      const th = pd.theme, T = themeOf(pd);
+      const th = pd.theme, T = themeOf(pd), F = pd.fonts;
       const { ctx, chartArea: ca, scales: { x: sx, y: sy } } = chart;
       ctx.save();
       ctx.beginPath(); ctx.rect(ca.left, ca.top, ca.right - ca.left, ca.bottom - ca.top); ctx.clip();
-      ctx.font = `12px ${FONT}`; ctx.lineWidth = 1.5;
+      ctx.font = cssFont(F.ann, F.fam); ctx.lineWidth = 1.5; ctx.textAlign = 'left';
       for (const a of pd.ann) {
         const c = shown(a, th);
         ctx.strokeStyle = c; ctx.fillStyle = c;
         if (a.kind === 'v') {
           const px = sx.getPixelForValue(a.x);
           ctx.setLineDash([6, 4]); ctx.beginPath(); ctx.moveTo(px, ca.top); ctx.lineTo(px, ca.bottom); ctx.stroke(); ctx.setLineDash([]);
-          if (a.label) { ctx.textAlign = 'left'; ctx.textBaseline = 'top'; ctx.fillText(a.label, px + 4, ca.top + 4); }
         } else if (a.kind === 'h') {
           const py = sy.getPixelForValue(a.y);
           ctx.setLineDash([6, 4]); ctx.beginPath(); ctx.moveTo(ca.left, py); ctx.lineTo(ca.right, py); ctx.stroke(); ctx.setLineDash([]);
-          if (a.label) { ctx.textAlign = 'left'; ctx.textBaseline = 'bottom'; ctx.fillText(a.label, ca.left + 4, py - 3); }
         } else {
           const px = sx.getPixelForValue(a.x), py = sy.getPixelForValue(a.y);
           ctx.beginPath(); ctx.arc(px, py, 4.5, 0, 2 * Math.PI); ctx.fill();
           ctx.lineWidth = 2; ctx.strokeStyle = T.bg; ctx.stroke(); ctx.lineWidth = 1.5;
-          if (a.label) { ctx.textAlign = 'left'; ctx.textBaseline = 'bottom'; ctx.fillText(a.label, px + 7, py - 6); }
         }
+        if (a.label) { const p = annLabelPos(a, sx, sy, ca); ctx.textBaseline = p.base; ctx.fillText(a.label, p.x, p.y); uline(ctx, a.label, p.x, p.y, F.ann); }
       }
       // lectures : un point sur chaque courbe + sa valeur
       const hits = hitLayout(ctx, pd, sx, sy);
-      ctx.font = `600 11px ${FONT}`; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+      ctx.font = cssFont(F.hits, F.fam); ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
       for (const p of hits) {
         const c = shown(p.h, th);
         ctx.fillStyle = c; ctx.beginPath(); ctx.arc(p.px, p.py, 3.5, 0, 2 * Math.PI); ctx.fill();
         ctx.lineWidth = 1.5; ctx.strokeStyle = T.bg; ctx.stroke();
-        ctx.lineWidth = 3; ctx.strokeStyle = T.bg; ctx.strokeText(p.text, p.lx, p.ly); ctx.fillText(p.text, p.lx, p.ly);
+        ctx.lineWidth = 3; ctx.strokeStyle = T.bg; ctx.strokeText(p.text, p.lx, p.ly); ctx.fillText(p.text, p.lx, p.ly); uline(ctx, p.text, p.lx, p.ly, F.hits);
       }
       ctx.restore();
       chart.$layout = Object.assign(chart.$layout || {}, { hits });
@@ -238,17 +311,17 @@
     afterDraw(chart, _args, opts) {
       const pd = curPd; if (!pd) return;
       const T = themeOf(pd), { ctx, chartArea: ca } = chart;
-      const lg = legendLayout(ctx, pd, ca);
-      chart.$layout = Object.assign(chart.$layout || {}, { legend: lg });
-      if (!lg) return;
-      ctx.save();
-      if (pd.legend.frame) {
-        ctx.fillStyle = rgba(T.bg, 0.92); ctx.strokeStyle = rgba(T.grid, 0.35); ctx.lineWidth = 1;
-        ctx.beginPath(); ctx.rect(Math.round(lg.x) + 0.5, Math.round(lg.y) + 0.5, Math.round(lg.w), Math.round(lg.h)); ctx.fill(); ctx.stroke();
+      // souligné des titres (le texte lui-même est dessiné par Chart.js)
+      const text = textLayout(chart, pd);
+      ctx.save(); ctx.fillStyle = T.fg; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      for (const t of Object.values(text)) {
+        if (!t.f.u) continue;
+        ctx.save(); ctx.translate(t.x, t.y); ctx.rotate(t.rot * Math.PI / 180); ctx.font = cssFont(t.f, pd.fonts.fam); uline(ctx, t.s, 0, 0, t.f); ctx.restore();
       }
-      ctx.font = `${LG.font}px ${FONT}`; ctx.textBaseline = 'middle'; ctx.textAlign = 'left'; ctx.fillStyle = T.fg;
-      for (const it of lg.items) { drawSample(ctx, it.s, it.x, it.y, shown(it.s, pd.theme)); ctx.fillStyle = T.fg; ctx.fillText(it.s.label, it.x + LG.sw + LG.gap, it.y); }
       ctx.restore();
+      const lg = legendLayout(ctx, pd, ca);
+      chart.$layout = Object.assign(chart.$layout || {}, { legend: lg, text });
+      if (lg) drawLegend(ctx, pd, lg, rgba(T.bg, 0.92));
     }
   };
 
@@ -256,8 +329,8 @@
   let chart = null, curPd = null;   // pd courant, lu par annPlugin (évite le proxy d'options de Chart.js)
   // nombre de décimales du pas (0.25 -> 2, 5 -> 0, 1e-7 -> 7) pour libeller les graduations sans arrondi trompeur
   function decimalsOf(step) { const s = String(+step.toPrecision(10)); const e = s.indexOf('e-'); if (e >= 0) return Number(s.slice(e + 2)); const i = s.indexOf('.'); return i < 0 ? 0 : s.length - i - 1; }
-  function tickOpts(step, min, max, T) {
-    const o = { color: T.fg, includeBounds: false };
+  function tickOpts(step, min, max, T, font) {
+    const o = { color: T.fg, includeBounds: false, font };
     const tooMany = Number.isFinite(min) && Number.isFinite(max) && (max - min) / step > 500;
     if (Number.isFinite(step) && step > 0 && !tooMany) {
       o.stepSize = step; o.maxTicksLimit = 1000; o.autoSkip = false;
@@ -266,19 +339,19 @@
     }
     return o;
   }
-  function axisOpts(a, step, T) {
+  function axisOpts(a, step, T, fTitle, fTicks, fam) {
     return {
       type: 'linear', min: fin(a.min), max: fin(a.max),
-      title: { display: !!a.title, text: a.title, color: T.fg, font: { size: 13 } },
-      ticks: tickOpts(step, a.min, a.max, T),
+      title: { display: !!a.title, text: a.title, color: T.fg, font: cjFont(fTitle, fam) },
+      ticks: tickOpts(step, a.min, a.max, T, cjFont(fTicks, fam)),
       grid: { color: rgba(T.grid, T.gridOp) }, border: { color: T.border }
     };
   }
   function render(pd, canvas, hooks) {
     const Chart = root.Chart;
     if (!Chart || !canvas) return null;
-    Chart.defaults.font.family = FONT;
-    const T = themeOf(pd);
+    const T = themeOf(pd), F = pd.fonts;
+    Chart.defaults.font.family = F.fam;
     const datasets = pd.series.map(s => {
       const c = shown(s, pd.theme), ev = markEvery(s.points.length);
       const r = s.mark === 'none' ? 0 : ctx => (ctx.dataIndex % ev === 0 ? MARK_R : 0);
@@ -298,7 +371,7 @@
       interaction: { mode: 'nearest', axis: 'x', intersect: false },
       layout: { padding: { top: 6, right: 12 } },
       plugins: {
-        title: { display: !!pd.title, text: pd.title, color: T.fg, font: { size: 15, weight: '600' } },
+        title: { display: !!pd.title, text: pd.title, color: T.fg, font: cjFont(F.title, F.fam) },
         legend: { display: false },
         ann: { bg: T.bg },
         zoom: {
@@ -306,7 +379,7 @@
           pan: { enabled: true, mode: 'xy', onPanComplete: onRange, onPanStart: () => !(hooks && hooks.panAllowed && !hooks.panAllowed()) }
         }
       },
-      scales: { x: axisOpts(pd.x, pd.x.step, T), y: axisOpts(pd.y, pd.y.step, T) }
+      scales: { x: axisOpts(pd.x, pd.x.step, T, F.xTitle, F.xTicks, F.fam), y: axisOpts(pd.y, pd.y.step, T, F.yTitle, F.yTicks, F.fam) }
     };
     curPd = pd;
     if (chart && chart.canvas !== canvas) { chart.destroy(); chart = null; }
@@ -328,34 +401,57 @@
   const xmlEsc = s => String(s === undefined || s === null ? '' : s).replace(/[<>&"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]));
   const rnd = v => Math.round(v * 10) / 10;
   // symboles SVG calqués sur Chart.helpers.drawPoint
-  function svgMark(style, x, y, r, c) {
-    x = rnd(x); y = rnd(y);
-    const poly = pts => `<polygon points="${pts.map(p => p.map(rnd).join(',')).join(' ')}" fill="${c}" stroke="${c}" stroke-width="1.5"/>`;
-    if (style === 'circle') return `<circle cx="${x}" cy="${y}" r="${r}" fill="${c}"/>`;
+  function svgMark(style, x, y, r, c, w) {
+    x = rnd(x); y = rnd(y); r = rnd(r); w = rnd(w || 1.5);
+    const poly = pts => `<polygon points="${pts.map(p => p.map(rnd).join(',')).join(' ')}" fill="${c}" stroke="${c}" stroke-width="${w}"/>`;
+    if (style === 'circle') return `<circle cx="${x}" cy="${y}" r="${r}" fill="${c}" stroke="${c}" stroke-width="${w}"/>`;   // drawPoint remplit et trace le contour
     if (style === 'rect') { const h = r * Math.SQRT1_2; return poly([[x - h, y - h], [x + h, y - h], [x + h, y + h], [x - h, y + h]]); }
     if (style === 'rectRot') return poly([[x, y - r], [x + r, y], [x, y + r], [x - r, y]]);
     if (style === 'triangle') return poly([[x, y - r], [x + r * 0.866, y + r / 2], [x - r * 0.866, y + r / 2]]);
-    if (style === 'crossRot') { const h = r * Math.SQRT1_2; return `<path d="M${rnd(x - h)} ${rnd(y - h)}L${rnd(x + h)} ${rnd(y + h)}M${rnd(x + h)} ${rnd(y - h)}L${rnd(x - h)} ${rnd(y + h)}" stroke="${c}" stroke-width="1.5" fill="none"/>`; }
+    if (style === 'crossRot') { const h = r * Math.SQRT1_2; return `<path d="M${rnd(x - h)} ${rnd(y - h)}L${rnd(x + h)} ${rnd(y + h)}M${rnd(x + h)} ${rnd(y - h)}L${rnd(x - h)} ${rnd(y + h)}" stroke="${c}" stroke-width="${w}" fill="none"/>`; }
     return '';
   }
+  // texte SVG placé comme fillText(s, x, y + off) avec textBaseline = base / textAlign = align (rot en degrés autour de (x, y))
+  function svgText(x, y, s, f, fam, base, align, color, extra, rot, off) {
+    const anchor = align === 'center' ? 'middle' : (align === 'right' || align === 'end') ? 'end' : 'start';
+    const dy = baseShift(cssFont(f, fam), base) + (off || 0);
+    const tr = rot ? ` transform="translate(${rnd(x)} ${rnd(y)}) rotate(${rnd(rot)})"` : '';
+    return `<text x="${rot ? 0 : rnd(x)}" y="${rnd(rot ? dy : y + dy)}" fill="${color}" ${svgFont(f)} text-anchor="${anchor}"${tr}${extra ? ' ' + extra : ''}>${xmlEsc(s)}</text>`;
+  }
+  // légende SVG (graphe et légende seule) ; fillOp = opacité du fond du cadre (null = pas de fond)
+  function svgLegend(pd, lg, fillOp) {
+    const T = themeOf(pd), f = pd.fonts.legend, LG = lg.LG, k = LG.k, o = [];
+    if (pd.legend.frame) o.push(`<rect x="${Math.round(lg.x) + 0.5}" y="${Math.round(lg.y) + 0.5}" width="${Math.round(lg.w)}" height="${Math.round(lg.h)}" fill="${fillOp === null ? 'none' : T.bg}"${fillOp === null ? '' : ` fill-opacity="${fillOp}"`} stroke="${T.grid}" stroke-opacity="0.35"/>`);
+    for (const it of lg.items) {
+      const c = shown(it.s, pd.theme), d = DASH[it.s.dash] || [], dash = d.length ? ` stroke-dasharray="${d.map(v => rnd(v * k)).join(' ')}"` : '';
+      o.push(`<line x1="${rnd(it.x)}" y1="${rnd(it.y)}" x2="${rnd(it.x + LG.sw)}" y2="${rnd(it.y)}" stroke="${c}" stroke-width="${rnd(2 * k)}"${dash}/>`);
+      if (it.s.mark !== 'none') o.push(svgMark(it.s.mark, it.x + LG.sw / 2, it.y, MARK_R * k, c, 1.5 * k));
+      o.push(svgText(it.x + LG.sw + LG.gap, it.y, it.s.label, f, pd.fonts.fam, 'middle', 'left', T.fg));
+    }
+    return o;
+  }
   function toSVG(ch, pd) {
-    const T = themeOf(pd), th = pd.theme, W = ch.width, H = ch.height, ca = ch.chartArea, sx = ch.scales.x, sy = ch.scales.y;
+    const T = themeOf(pd), th = pd.theme, F = pd.fonts, W = ch.width, H = ch.height, ca = ch.chartArea, sx = ch.scales.x, sy = ch.scales.y;
     const r = rnd, lay = ch.$layout || {};
-    const text = (x, y, s, attrs, color) => `<text x="${r(x)}" y="${r(y)}" fill="${color || T.fg}" ${attrs || ''}>${xmlEsc(s)}</text>`;
     const line = (x1, y1, x2, y2, stroke, extra) => `<line x1="${r(x1)}" y1="${r(y1)}" x2="${r(x2)}" y2="${r(y2)}" stroke="${stroke}" ${extra || ''}/>`;
     const o = [
-      `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" font-family='${FONT}'>`,
+      `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" font-family='${F.fam}'>`,
       `<rect width="${W}" height="${H}" fill="${T.bg}"/>`,
       `<defs><clipPath id="plotArea"><rect x="${r(ca.left)}" y="${r(ca.top)}" width="${r(ca.right - ca.left)}" height="${r(ca.bottom - ca.top)}"/></clipPath></defs>`
     ];
     const grid = `stroke-opacity="${T.gridOp}"`;
-    for (const t of sx.ticks) {
-      const px = sx.getPixelForValue(t.value);
-      o.push(line(px, ca.top, px, ca.bottom + 6, T.grid, grid), text(px, ca.bottom + 18, t.label, 'font-size="12" text-anchor="middle"'));
-    }
-    for (const t of sy.ticks) {
-      const py = sy.getPixelForValue(t.value);
-      o.push(line(ca.left - 6, py, ca.right, py, T.grid, grid), text(ca.left - 9, py + 4, t.label, 'font-size="12" text-anchor="end"'));
+    for (const t of sx.ticks) { const px = sx.getPixelForValue(t.value); o.push(line(px, ca.top, px, ca.bottom + 6, T.grid, grid)); }
+    for (const t of sy.ticks) { const py = sy.getPixelForValue(t.value); o.push(line(ca.left - 6, py, ca.right, py, T.grid, grid)); }
+    // libellés des graduations aux positions calculées par Chart.js (rotation automatique comprise)
+    for (const [sc, f] of [[sx, F.xTicks], [sy, F.yTicks]]) {
+      for (const it of sc.getLabelItems()) {
+        const op = it.options, [tx, ty] = op.translation, rot = (op.rotation || 0) * 180 / Math.PI;
+        const lines = Array.isArray(it.label) ? it.label : [it.label];
+        lines.forEach((s, i) => {
+          const off = it.textOffset + i * f.size * 1.2;
+          o.push(svgText(tx, ty, s, f, F.fam, op.textBaseline, op.textAlign, T.fg, '', rot, off));
+        });
+      }
     }
     o.push(line(ca.left, ca.top, ca.left, ca.bottom, T.border), line(ca.left, ca.bottom, ca.right, ca.bottom, T.border));
     // courbes + symboles
@@ -369,42 +465,44 @@
     // annotations (même rendu que annPlugin)
     for (const a of pd.ann) {
       const c = shown(a, th);
-      if (a.kind === 'v') {
-        const px = sx.getPixelForValue(a.x);
-        o.push(line(px, ca.top, px, ca.bottom, c, 'stroke-width="1.5" stroke-dasharray="6 4"'));
-        if (a.label) o.push(text(px + 4, ca.top + 14, a.label, 'font-size="12"', c));
-      } else if (a.kind === 'h') {
-        const py = sy.getPixelForValue(a.y);
-        o.push(line(ca.left, py, ca.right, py, c, 'stroke-width="1.5" stroke-dasharray="6 4"'));
-        if (a.label) o.push(text(ca.left + 4, py - 4, a.label, 'font-size="12"', c));
-      } else {
-        const px = sx.getPixelForValue(a.x), py = sy.getPixelForValue(a.y);
-        o.push(`<circle cx="${r(px)}" cy="${r(py)}" r="4.5" fill="${c}" stroke="${T.bg}" stroke-width="2"/>`);
-        if (a.label) o.push(text(px + 7, py - 7, a.label, 'font-size="12"', c));
-      }
+      if (a.kind === 'v') { const px = sx.getPixelForValue(a.x); o.push(line(px, ca.top, px, ca.bottom, c, 'stroke-width="1.5" stroke-dasharray="6 4"')); }
+      else if (a.kind === 'h') { const py = sy.getPixelForValue(a.y); o.push(line(ca.left, py, ca.right, py, c, 'stroke-width="1.5" stroke-dasharray="6 4"')); }
+      else o.push(`<circle cx="${r(sx.getPixelForValue(a.x))}" cy="${r(sy.getPixelForValue(a.y))}" r="4.5" fill="${c}" stroke="${T.bg}" stroke-width="2"/>`);
+      if (a.label) { const p = annLabelPos(a, sx, sy, ca); o.push(svgText(p.x, p.y, a.label, F.ann, F.fam, p.base, 'left', c)); }
     }
     for (const p of lay.hits || []) {
       const c = shown(p.h, th);
       o.push(`<circle cx="${r(p.px)}" cy="${r(p.py)}" r="3.5" fill="${c}" stroke="${T.bg}" stroke-width="1.5"/>`,
-        text(p.lx, p.ly + 4, p.text, `font-size="11" font-weight="600" stroke="${T.bg}" stroke-width="3" paint-order="stroke"`, c));
+        svgText(p.lx, p.ly, p.text, F.hits, F.fam, 'middle', 'left', c, `stroke="${T.bg}" stroke-width="3" paint-order="stroke"`));
     }
     o.push('</g>');
     // titres et légende aux positions calculées au dessin
-    if (pd.title && ch.titleBlock) { const b = ch.titleBlock; o.push(text((b.left + b.right) / 2, (b.top + b.bottom) / 2 + 5, pd.title, 'font-size="15" font-weight="600" text-anchor="middle"')); }
-    if (pd.x.title) o.push(text((ca.left + ca.right) / 2, sx.bottom - 6, pd.x.title, 'font-size="13" text-anchor="middle"'));
-    if (pd.y.title) { const cy = (ca.top + ca.bottom) / 2, x = sy.left + 12; o.push(text(x, cy, pd.y.title, `font-size="13" text-anchor="middle" transform="rotate(-90 ${r(x)} ${r(cy)})"`)); }
-    const lg = lay.legend;
-    if (lg) {
-      if (pd.legend.frame) o.push(`<rect x="${r(lg.x) + 0.5}" y="${r(lg.y) + 0.5}" width="${r(lg.w)}" height="${r(lg.h)}" fill="${T.bg}" fill-opacity="0.92" stroke="${T.grid}" stroke-opacity="0.35"/>`);
-      for (const it of lg.items) {
-        const c = shown(it.s, th), dash = DASH[it.s.dash].length ? ` stroke-dasharray="${DASH[it.s.dash].join(' ')}"` : '';
-        o.push(line(it.x, it.y, it.x + LG.sw, it.y, c, `stroke-width="2"${dash}`));
-        if (it.s.mark !== 'none') o.push(svgMark(it.s.mark, it.x + LG.sw / 2, it.y, MARK_R, c));
-        o.push(text(it.x + LG.sw + LG.gap, it.y + 4, it.s.label, `font-size="${LG.font}"`));
-      }
-    }
+    for (const t of Object.values(lay.text || {})) o.push(svgText(t.x, t.y, t.s, t.f, F.fam, 'middle', 'center', T.fg, '', t.rot));
+    if (lay.legend) o.push(...svgLegend(pd, lay.legend, 0.92));
     o.push('</svg>');
     return o.join('\n');
+  }
+
+  /* ---------- légende seule (diaporama) : bg = 'white' | 'black' | 'transparent' ---------- */
+  function legendAlone(pd, bg) {
+    const theme = bg === 'white' ? 'light' : bg === 'black' ? 'dark' : pd.theme;
+    const p = Object.assign({}, pd, { theme, legend: Object.assign({}, pd.legend, { show: true, fx: 0, fy: 0 }) });
+    const lg = legendLayout(document.createElement('canvas').getContext('2d'), p, { left: 0, top: 0, right: 1, bottom: 1 });
+    return lg && { p, lg, W: Math.ceil(lg.w) + 1, H: Math.ceil(lg.h) + 1, fill: bg !== 'transparent' };
+  }
+  function legendPNG(pd, bg, scale) {
+    const L = legendAlone(pd, bg); if (!L) return null;
+    scale = scale || 4;
+    const cv = document.createElement('canvas'); cv.width = L.W * scale; cv.height = L.H * scale;
+    const ctx = cv.getContext('2d'); ctx.scale(scale, scale);
+    if (L.fill) { ctx.fillStyle = themeOf(L.p).bg; ctx.fillRect(0, 0, L.W, L.H); }
+    drawLegend(ctx, L.p, L.lg, null);
+    return cv.toDataURL('image/png');
+  }
+  function legendSVG(pd, bg) {
+    const L = legendAlone(pd, bg); if (!L) return null;
+    return [`<svg xmlns="http://www.w3.org/2000/svg" width="${L.W}" height="${L.H}" viewBox="0 0 ${L.W} ${L.H}" font-family='${L.p.fonts.fam}'>`,
+      ...(L.fill ? [`<rect width="${L.W}" height="${L.H}" fill="${themeOf(L.p).bg}"/>`] : []), ...svgLegend(L.p, L.lg, null), '</svg>'].join('\n');
   }
 
   function escapeCsv(cell, sep) {
@@ -480,5 +578,5 @@
     return out.join('\n');
   }
 
-  root.plotterChart = { palettes, fmtNum, smooth, interpolateY, crossings, buildPlotData, render, toPNG, toSVG, themeColor, toCSV, toLaTeX, texEscape, getChart: () => chart };
+  root.plotterChart = { palettes, fmtNum, smooth, interpolateY, crossings, buildPlotData, render, toPNG, toSVG, legendPNG, legendSVG, themeColor, FAMILIES, fontDefaults, cssFont, toCSV, toLaTeX, texEscape, getChart: () => chart };
 })();

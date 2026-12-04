@@ -7,7 +7,7 @@
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2331363C'/%3E%3Cpath d='M7 6v19h19' fill='none' stroke='%2398A1AB' stroke-width='2.2' stroke-linecap='round'/%3E%3Cpath d='M9 21c3-1 4-11 7-11s4 7 9 4' fill='none' stroke='%23E5A93B' stroke-width='2.6' stroke-linecap='round'/%3E%3Ccircle cx='16' cy='10' r='2.6' fill='%23E5A93B'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400;1,600&display=swap">
   <link rel="stylesheet" href="../style/plotter.css">
 </head>
 <body>
@@ -123,6 +123,25 @@
             <label>Colonnes <input id="legendCols" type="number" min="1" max="8" step="1" value="1"></label>
             <button id="btnLegendReset" class="btn ghost" type="button">Remettre en haut à droite</button>
           </div>
+          <div class="row">
+            <label>Légende seule
+              <select id="legendBg" title="Fond de l'image de la légende exportée seule">
+                <option value="white" selected>fond blanc</option>
+                <option value="transparent">transparent</option>
+                <option value="black">fond noir</option>
+              </select>
+            </label>
+            <button id="btnLegendPNG" class="btn" type="button" title="La légende seule en PNG haute résolution (4×), à poser et agrandir sur une diapo"><svg class="ic"><use href="#i-down"/></svg>PNG</button>
+            <button id="btnLegendSVG" class="btn" type="button" title="La légende seule en SVG (vectoriel, agrandissable sans perte)">SVG</button>
+          </div>
+        </div>
+      </details>
+
+      <details class="panel" open>
+        <summary><h2>Texte du graphe</h2></summary>
+        <div class="panel-body">
+          <p class="hint">Taille en pixels : tape une valeur ou utilise − / +. A− / A+ au-dessus du graphe change tout d'un coup.</p>
+          <div id="fontList" class="font-list"></div>
         </div>
       </details>
     </aside>
@@ -135,6 +154,19 @@
           <option value="light" selected>Fond blanc</option>
           <option value="dark">Fond noir</option>
         </select>
+        <div class="quick-type" role="group" aria-label="Texte du graphe">
+          <select id="fontFamily" title="Police de tous les textes du graphe (affichage, PNG, SVG)">
+            <option value="plex" selected style="font-family:'IBM Plex Sans'">IBM Plex Sans</option>
+            <option value="arial" style="font-family:Arial">Arial</option>
+            <option value="calibri" style="font-family:Calibri,Carlito">Calibri</option>
+            <option value="verdana" style="font-family:Verdana">Verdana</option>
+            <option value="times" style="font-family:'Times New Roman'">Times New Roman</option>
+            <option value="georgia" style="font-family:Georgia">Georgia</option>
+            <option value="mono" style="font-family:'IBM Plex Mono'">IBM Plex Mono</option>
+          </select>
+          <button id="btnFontDown" class="btn a-step down" type="button" title="Réduire tout le texte du graphe (−1 px)" aria-label="Réduire tout le texte du graphe">A</button>
+          <button id="btnFontUp" class="btn a-step up" type="button" title="Agrandir tout le texte du graphe (+1 px)" aria-label="Agrandir tout le texte du graphe">A</button>
+        </div>
         <button id="btnResetZoom" class="btn" type="button" title="Revenir à l'échelle automatique"><svg class="ic"><use href="#i-fit"/></svg>Réinitialiser le zoom</button>
       </div>
       <div id="chartWrap" class="chart-wrap">

@@ -121,6 +121,29 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent)}
 .stage-bar .hint{flex:1 1 200px}
 .axis-name{width:18px;color:var(--accent);font-weight:600}
 
+/* ---------- texte du graphe : police + A−/A+ au-dessus du graphe, une ligne par élément dans le panneau ---------- */
+.quick-type{display:inline-flex;align-items:center;gap:4px}
+.quick-type select{max-width:160px}
+.btn.a-step{width:32px;padding:0;justify-content:center;font-weight:600;line-height:1}
+.a-step.down{font-size:11px}
+.a-step.up{font-size:17px}
+.font-list{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:6px 10px}
+.font-name{color:var(--muted);font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.stepper{display:inline-flex;height:28px;border:1px solid var(--rule);border-radius:var(--r-sm);background:var(--well);overflow:hidden}
+.stepper:focus-within{border-color:var(--accent)}
+.stepper button{width:26px;padding:0;border:0;background:transparent;color:var(--muted);font-size:15px;line-height:1;cursor:pointer}
+.stepper button:hover{color:var(--ink);background:var(--raised)}
+.stepper input[type=number]{width:38px;height:100%;padding:0;border:0;border-inline:1px solid var(--rule-soft);border-radius:0;background:transparent;text-align:center;font-size:12.5px;-moz-appearance:textfield;appearance:textfield}
+.stepper input::-webkit-inner-spin-button,.stepper input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+.fx-group{display:inline-flex;gap:3px}
+.fx,.fx-gap{width:26px;height:26px}
+.fx{padding:0;border:1px solid var(--rule);border-radius:var(--r-sm);background:transparent;color:var(--muted);font-size:13.5px;cursor:pointer}
+.fx:hover{color:var(--ink);border-color:var(--faint)}
+.fx[aria-pressed=true]{color:var(--accent);border-color:var(--accent);background:var(--accent-soft)}
+.fx-b{font-weight:700}
+.fx-i{font-style:italic}
+.fx-u{text-decoration:underline;text-underline-offset:2px}
+
 /* ---------- aperçu ---------- */
 .preview-wrap{max-height:260px;overflow:auto;margin:0 14px 14px}
 .preview-table{border-collapse:collapse;font:12px var(--mono)}

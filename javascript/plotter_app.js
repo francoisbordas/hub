@@ -17,7 +17,8 @@
     ann: [],      // {id, kind:'v'|'h'|'m', x, y, series, label, color, read:'none'|'all'|'sel', readCols:[col]}
     legend: { show: true, fx: null, fy: null, cols: 1, frame: true },   // fx/fy : coin haut-gauche en fraction de la zone de tracé (null = haut-droit)
     palette: 'standard', latexMaxPoints: 2000,
-    theme: 'light'    // 'light' | 'dark' : affichage + PNG / SVG
+    theme: 'light',   // 'light' | 'dark' : affichage + PNG / SVG
+    fonts: { family: 'plex', items: C.fontDefaults() }   // items[k] = {size, b, i, u} ; k = title, xTitle, yTitle, xTicks, yTicks, legend, ann, hits
   };
   let annSeq = 0, lastPD = null, chart = null;
   const UNIT_LABEL = { HZ: 'Hz', KHZ: 'kHz', MHZ: 'MHz', GHZ: 'GHz', THZ: 'THz' };
@@ -405,6 +406,14 @@
     copyText(tex).then(() => setStatus('LaTeX copié et téléchargé'), () => setStatus('LaTeX téléchargé'));
   }
   function exportCSV() { if (!ensurePlot()) return; download(baseName() + '.csv', C.toCSV(lastPD, ','), 'text/csv;charset=utf-8'); setStatus('CSV téléchargé'); }
+  // légende seule, pour la poser (et l'agrandir) sur une diapo
+  function exportLegend(kind) {
+    if (!ensurePlot()) return;
+    const bg = $('legendBg').value;
+    if (kind === 'png') { const a = el('a', { href: C.legendPNG(lastPD, bg, 4), download: baseName() + '_legende.png' }); document.body.appendChild(a); a.click(); a.remove(); }
+    else download(baseName() + '_legende.svg', C.legendSVG(lastPD, bg), 'image/svg+xml;charset=utf-8');
+    setStatus(`Légende ${kind.toUpperCase()} téléchargée`);
+  }
   function copyTSV() { if (!ensurePlot()) return; copyText(C.toCSV(lastPD, '\t')).then(() => setStatus('Données copiées (TSV)'), () => setStatus('Échec de la copie')); }
 
   /* ---------- légende : réglages + glisser-déposer sur le graphe ---------- */
@@ -433,7 +442,49 @@
   $('legendShow').addEventListener('change', e => { state.legend.show = e.target.checked; scheduleRender(); });
   $('legendFrame').addEventListener('change', e => { state.legend.frame = e.target.checked; scheduleRender(); });
   $('legendCols').addEventListener('input', e => { state.legend.cols = Math.min(8, Math.max(1, Number(e.target.value) || 1)); scheduleRender(); });
+  $('btnLegendPNG').addEventListener('click', () => exportLegend('png'));
+  $('btnLegendSVG').addEventListener('click', () => exportLegend('svg'));
   $('btnLegendReset').addEventListener('click', () => { state.legend.fx = state.legend.fy = null; scheduleRender(); setStatus('Légende en haut à droite'); });
+
+  /* ---------- texte du graphe : police, taille, gras / italique / souligné par élément ---------- */
+  const FONT_ROWS = [['title', 'Titre du graphe'], ['xTitle', 'Titre axe X'], ['yTitle', 'Titre axe Y'], ['xTicks', 'Graduations X'], ['yTicks', 'Graduations Y'],
+    ['legend', 'Légende'], ['ann', 'Lignes et points'], ['hits', 'Valeurs lues']];
+  const FX = [['b', 'G', 'Gras'], ['i', 'I', 'Italique'], ['u', 'S', 'Souligné']];
+  const clampSize = v => Math.min(72, Math.max(6, Math.round(v)));
+  // la police (et sa variante gras / italique) est chargée avant de re-mesurer la légende et sa zone de glisser
+  function fontChanged() {
+    scheduleRender();
+    if (!document.fonts) return;
+    const fam = C.FAMILIES[state.fonts.family] || C.FAMILIES.plex;
+    Promise.all(Object.values(state.fonts.items).map(f => document.fonts.load(C.cssFont(f, fam)).catch(() => null))).then(scheduleRender);
+  }
+  function renderFontPanel() {
+    const list = $('fontList'); list.innerHTML = '';
+    for (const [key, name] of FONT_ROWS) {
+      const f = state.fonts.items[key];
+      const n = el('input', { type: 'number', min: 6, max: 72, step: 1, value: f.size, title: 'Taille en pixels', 'aria-label': `Taille : ${name}` });
+      const set = v => { f.size = clampSize(v); n.value = f.size; fontChanged(); };
+      n.addEventListener('input', () => { const v = Number(n.value); if (n.value !== '' && v >= 6 && v <= 72) { f.size = Math.round(v); fontChanged(); } });
+      n.addEventListener('change', () => set(n.value === '' ? f.size : Number(n.value)));
+      const step = (d, txt, title) => { const b = el('button', { type: 'button', text: txt, title, 'aria-label': `${title} : ${name}` }); b.addEventListener('click', () => set(f.size + d)); return b; };
+      const fx = el('div', { class: 'fx-group' });
+      for (const [k, letter, title] of FX) {
+        if (k === 'u' && (key === 'xTicks' || key === 'yTicks')) { fx.append(el('span', { class: 'fx-gap' })); continue; }   // pas de souligné sur des graduations
+        const b = el('button', { type: 'button', class: `fx fx-${k}`, text: letter, title, 'aria-label': `${title} : ${name}`, 'aria-pressed': String(f[k]) });
+        b.addEventListener('click', () => { f[k] = !f[k]; b.setAttribute('aria-pressed', String(f[k])); fontChanged(); });
+        fx.append(b);
+      }
+      list.append(el('span', { class: 'font-name', text: name, title: name }), el('div', { class: 'stepper' }, step(-1, '−', 'Plus petit'), n, step(1, '+', 'Plus grand')), fx);
+    }
+  }
+  function bumpAllFonts(d) {
+    for (const f of Object.values(state.fonts.items)) f.size = clampSize(f.size + d);
+    renderFontPanel(); fontChanged();
+    setStatus(`Texte du graphe ${d > 0 ? 'agrandi' : 'réduit'} (titre ${state.fonts.items.title.size} px)`);
+  }
+  $('fontFamily').addEventListener('change', e => { state.fonts.family = e.target.value; fontChanged(); });
+  $('btnFontDown').addEventListener('click', () => bumpAllFonts(-1));
+  $('btnFontUp').addEventListener('click', () => bumpAllFonts(1));
 
   /* ---------- câblage ---------- */
   function bindAxis(id, obj, key, isNum) {
@@ -495,7 +546,7 @@
   $('previewDetails').addEventListener('toggle', renderPreview);
 
   /* ---------- init ---------- */
-  renderXSelect(); renderSeriesList(); renderAnnList(); renderPreview();
+  renderXSelect(); renderSeriesList(); renderAnnList(); renderPreview(); renderFontPanel();
   if (!window.Chart) setStatus('Chart.js non chargé (CDN) — CSV et LaTeX restent disponibles', 6000);
   if ($('inputText').value.trim()) parseNow();   // contenu restauré par le navigateur après rechargement
   if (document.fonts) document.fonts.ready.then(scheduleRender);   // la légende est mesurée avec la police chargée
